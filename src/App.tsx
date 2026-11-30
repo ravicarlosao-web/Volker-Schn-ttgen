@@ -30,6 +30,8 @@ import {
   type ProjectItem,
 } from './data/formtectureData';
 
+const SITE_UNDER_CONSTRUCTION = true;
+
 export default function App() {
   const { projects, journalEntries } = usePortfolioData();
   const [activeFloor, setActiveFloor] = useState<FloorItem['id']>('index');
@@ -45,6 +47,7 @@ export default function App() {
     return isAdminPathname(window.location.pathname);
   });
   const [showIntro, setShowIntro] = useState<boolean>(() => {
+    if (SITE_UNDER_CONSTRUCTION) return false;
     if (typeof window === 'undefined') return false;
     if (isAdminPathname(window.location.pathname)) return false;
     const sp = new URLSearchParams(window.location.search);
@@ -67,6 +70,8 @@ export default function App() {
       return;
     }
     setIsAdminRoute(false);
+
+    if (SITE_UNDER_CONSTRUCTION) return;
 
     const sp = new URLSearchParams(window.location.search);
     const workParam = sp.get('work');
@@ -139,7 +144,7 @@ export default function App() {
 
   // Track which section is currently active in the viewport
   useEffect(() => {
-    if (isAdminRoute) return;
+    if (isAdminRoute || SITE_UNDER_CONSTRUCTION) return;
     if (selectedEntry) {
       setActiveFloor('journal');
       return;
@@ -281,6 +286,16 @@ export default function App() {
           <AdminPage onExit={exitAdminPage} />
         </Suspense>
       </>
+    );
+  }
+
+  if (SITE_UNDER_CONSTRUCTION) {
+    return (
+      <main className="min-h-screen w-full bg-white text-black flex items-center justify-center px-6 select-none">
+        <h1 className="text-center font-medium uppercase tracking-[0.22em] text-[clamp(1.125rem,3vw,2.25rem)] leading-tight text-black">
+          UNDER CONSTRUCTION
+        </h1>
+      </main>
     );
   }
 
