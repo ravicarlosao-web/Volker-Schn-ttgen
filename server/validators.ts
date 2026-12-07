@@ -116,8 +116,8 @@ export const ALLOWED_ENQUIRY_STATUSES = [
   'ARCHIVED',
 ] as const;
 
-type ContentLocale = 'pt' | 'fr';
-const CONTENT_LOCALES: ContentLocale[] = ['pt', 'fr'];
+type ContentLocale = 'pt' | 'de';
+const CONTENT_LOCALES: ContentLocale[] = ['pt', 'de'];
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

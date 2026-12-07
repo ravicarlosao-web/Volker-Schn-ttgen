@@ -12,7 +12,7 @@ interface ElevatorSidebarProps {
 const LANGUAGES: Array<{ code: Language; label: string; aria: string }> = [
   { code: 'en', label: 'EN', aria: 'Switch language to English' },
   { code: 'pt', label: 'PT', aria: 'Mudar idioma para Português' },
-  { code: 'fr', label: 'FR', aria: 'Passer la langue en français' },
+  { code: 'de', label: 'DE', aria: 'Sprache auf Deutsch umstellen' },
 ];
 
 export function ElevatorSidebar({
@@ -37,7 +37,7 @@ export function ElevatorSidebar({
             : { duration: 0 }
         }
         aria-label={t.ariaNav}
-        className="hidden md:flex fixed left-0 top-0 bottom-0 z-40 w-[88px] lg:w-[96px] bg-white border-r border-black/15 flex-col justify-between px-3 py-7 select-none"
+        className="hidden md:flex fixed left-0 top-0 bottom-0 z-40 w-[88px] lg:w-[96px] bg-white border-r border-black/15 flex-col justify-between px-2 py-7 select-none"
       >
         <div className="flex justify-center">
           <button
@@ -59,19 +59,16 @@ export function ElevatorSidebar({
                 type="button"
                 onClick={() => onSelectFloor(floor.id)}
                 aria-current={isActive ? 'location' : undefined}
-                className={`group w-full border-t border-black/15 py-2.5 px-1 flex flex-col items-center justify-center text-center transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-black ${
+                className={`group w-full border-t border-black/15 py-3.5 px-1 flex items-center justify-center text-center transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-black ${
                   isActive
                     ? 'bg-black text-white'
                     : 'bg-transparent text-black hover:bg-black/[0.04]'
                 }`}
               >
-                <span className="text-[20px] lg:text-[22px] leading-none font-normal tracking-tight tabular-nums">
-                  {floor.code}
-                </span>
                 <span
-                  className={`mt-1.5 font-mono text-[8.5px] lg:text-[9px] leading-none tracking-[0.09em] uppercase whitespace-nowrap ${
+                  className={`font-mono text-[8.5px] lg:text-[9.5px] leading-none tracking-[0.07em] lg:tracking-[0.09em] uppercase whitespace-nowrap ${
                     isActive
-                      ? 'text-[#B3B3B3]'
+                      ? 'text-white font-medium'
                       : 'text-[#666666] group-hover:text-black'
                   }`}
                 >
@@ -152,13 +149,13 @@ export function ElevatorSidebar({
                 key={floor.id}
                 type="button"
                 onClick={() => onSelectFloor(floor.id)}
-                className={`px-1.5 py-1 font-mono text-[11px] tracking-[0.06em] tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-black text-white font-medium'
                     : 'text-[#666666] hover:text-black'
                 }`}
               >
-                {floor.code}
+                {t.floors[floor.id]}
               </button>
             );
           })}

@@ -28,7 +28,7 @@ export interface EnquiryItem {
   createdAt: string;
 }
 
-export type ContentLocale = 'pt' | 'fr';
+export type ContentLocale = 'pt' | 'de';
 
 export interface CategoryTranslation {
   title?: string;
@@ -196,7 +196,7 @@ export const ELEVATOR_FLOORS: FloorItem[] = [
   {
     id: 'projects',
     code: '24',
-    label: 'PROJECTS',
+    label: 'PORTFOLIO',
     elevation: '+96.00',
     sectionEyebrow: 'SELECTED WORKS',
     theme: 'light',

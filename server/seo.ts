@@ -195,7 +195,6 @@ export function buildSitemapXml(
         ? [
             `    <xhtml:link rel="alternate" hreflang="en" href="${escapeXml(u.loc)}" />`,
             `    <xhtml:link rel="alternate" hreflang="pt" href="${escapeXml(u.loc)}${u.loc.includes('?') ? '&amp;' : '?'}lang=pt" />`,
-            `    <xhtml:link rel="alternate" hreflang="fr" href="${escapeXml(u.loc)}${u.loc.includes('?') ? '&amp;' : '?'}lang=fr" />`,
             `    <xhtml:link rel="alternate" hreflang="de" href="${escapeXml(u.loc)}${u.loc.includes('?') ? '&amp;' : '?'}lang=de" />`,
             `    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(u.loc)}" />`,
           ].join('\n')
@@ -399,7 +398,7 @@ export function injectHtmlSeoMeta(
 
   const reqLangRaw = typeof req.query.lang === 'string' ? req.query.lang : '';
   const contentLocale =
-    reqLangRaw === 'pt' || reqLangRaw === 'fr' ? reqLangRaw : null;
+    reqLangRaw === 'pt' || reqLangRaw === 'de' ? reqLangRaw : null;
 
   if (isAdmin) {
     title = 'Studio Console — Volker Schnüttgen';
@@ -569,7 +568,6 @@ export function injectHtmlSeoMeta(
     `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
     `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(`${baseUrl}/`)}" />`,
     `<link rel="alternate" hreflang="pt" href="${escapeHtmlAttr(`${baseUrl}/?lang=pt`)}" />`,
-    `<link rel="alternate" hreflang="fr" href="${escapeHtmlAttr(`${baseUrl}/?lang=fr`)}" />`,
     `<link rel="alternate" hreflang="de" href="${escapeHtmlAttr(`${baseUrl}/?lang=de`)}" />`,
     `<link rel="alternate" hreflang="x-default" href="${escapeHtmlAttr(`${baseUrl}/`)}" />`,
   ].join('\n    ');

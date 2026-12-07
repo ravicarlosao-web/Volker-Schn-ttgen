@@ -374,20 +374,17 @@ export function ContactFooterSection({
           {ELEVATOR_FLOORS.map((floor, idx) => (
             <div
               key={floor.id}
-              className={`flex flex-col justify-between min-h-[104px] pr-4 ${
+              className={`flex flex-col justify-between min-h-[84px] pr-4 ${
                 idx > 0 ? 'lg:border-l lg:border-black/15 lg:pl-5' : ''
               }`}
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[22px] font-normal tracking-tight text-black tabular-nums">
-                  {floor.code}
-                </span>
+              <div>
                 <span className="font-mono text-[10px] tracking-[0.06em] text-[#666666] tabular-nums">
                   {floor.elevation}
                 </span>
               </div>
 
-              <div className="mt-6 flex flex-col items-start gap-2.5">
+              <div className="mt-4 flex flex-col items-start gap-2.5">
                 <button
                   type="button"
                   onClick={() => onSelectFloor(floor.id)}

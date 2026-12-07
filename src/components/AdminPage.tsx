@@ -26,7 +26,7 @@ import type {
   ProjectItem,
   ProjectTranslation,
 } from '../data/formtectureData';
-import { FR_PROJECTS, PT_PROJECTS } from '../i18n/projectTranslations';
+import { DE_PROJECTS, PT_PROJECTS } from '../i18n/projectTranslations';
 import { UI_TRANSLATIONS } from '../i18n/translations';
 
 interface AdminPageProps {
@@ -203,12 +203,12 @@ function LanguageTabs({
   value,
   onChange,
   hasPt,
-  hasFr,
+  hasDe,
 }: {
   value: ContentLang;
   onChange: (lang: ContentLang) => void;
   hasPt: boolean;
-  hasFr: boolean;
+  hasDe: boolean;
 }) {
   const tabs: Array<{
     id: ContentLang;
@@ -217,7 +217,7 @@ function LanguageTabs({
   }> = [
     { id: 'en', label: 'EN · ENGLISH', status: 'PRIMARY' },
     { id: 'pt', label: 'PT · PORTUGUÊS', status: hasPt ? 'SET' : 'EMPTY' },
-    { id: 'fr', label: 'FR · FRANÇAIS', status: hasFr ? 'SET' : 'EMPTY' },
+    { id: 'de', label: 'DE · DEUTSCH', status: hasDe ? 'SET' : 'EMPTY' },
   ];
 
   return (
@@ -446,10 +446,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const [detailsText, setDetailsText] = useState('');
   const [journalIntroLangText, setJournalIntroLangText] = useState<
     Record<ContentLocale, string>
-  >({ pt: '', fr: '' });
+  >({ pt: '', de: '' });
   const [journalDetailsLangText, setJournalDetailsLangText] = useState<
     Record<ContentLocale, string>
-  >({ pt: '', fr: '' });
+  >({ pt: '', de: '' });
   const [journalSaving, setJournalSaving] = useState(false);
 
   // Enquiries state
@@ -792,13 +792,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setCategoryLang('en');
 
     const ptStatic = UI_TRANSLATIONS.pt.portfolio.categories[cat.id];
-    const frStatic = UI_TRANSLATIONS.fr.portfolio.categories[cat.id];
+    const deStatic = UI_TRANSLATIONS.de.portfolio.categories[cat.id];
     const translations: Partial<Record<ContentLocale, CategoryTranslation>> = {
       ...(cat.translations?.pt || ptStatic
         ? { pt: { ...(ptStatic || {}), ...(cat.translations?.pt || {}) } }
         : {}),
-      ...(cat.translations?.fr || frStatic
-        ? { fr: { ...(frStatic || {}), ...(cat.translations?.fr || {}) } }
+      ...(cat.translations?.de || deStatic
+        ? { de: { ...(deStatic || {}), ...(cat.translations?.de || {}) } }
         : {}),
     };
 
@@ -836,7 +836,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
 
     const cleanedTranslations: Partial<Record<ContentLocale, CategoryTranslation>> = {};
-    for (const loc of ['pt', 'fr'] as const) {
+    for (const loc of ['pt', 'de'] as const) {
       const src = categoryDraft.translations?.[loc];
       if (!src) continue;
       const obj: CategoryTranslation = {};
@@ -873,7 +873,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       await refreshPortfolio();
       await refreshAdminStatus();
       resetCategoryForm();
-      notify('ok', isEdit ? 'Category updated (EN / PT / FR).' : 'Category created (EN / PT / FR).');
+      notify('ok', isEdit ? 'Category updated (EN / PT / DE).' : 'Category created (EN / PT / DE).');
     } catch {
       notify('err', 'Network error saving category.');
     } finally {
@@ -915,7 +915,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setWorkLang('en');
 
     const ptStatic = PT_PROJECTS[work.id];
-    const frStatic = FR_PROJECTS[work.id];
+    const deStatic = DE_PROJECTS[work.id];
 
     const buildWorkLoc = (
       existing: ProjectTranslation | undefined,
@@ -949,10 +949,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
     };
 
     const ptBuilt = buildWorkLoc(work.translations?.pt, ptStatic);
-    const frBuilt = buildWorkLoc(work.translations?.fr, frStatic);
+    const deBuilt = buildWorkLoc(work.translations?.de, deStatic);
     const translations: Partial<Record<ContentLocale, ProjectTranslation>> = {
       ...(ptBuilt ? { pt: ptBuilt } : {}),
-      ...(frBuilt ? { fr: frBuilt } : {}),
+      ...(deBuilt ? { de: deBuilt } : {}),
     };
 
     setWorkDraft({
@@ -996,7 +996,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
 
     const cleanedTranslations: Partial<Record<ContentLocale, ProjectTranslation>> = {};
-    for (const loc of ['pt', 'fr'] as const) {
+    for (const loc of ['pt', 'de'] as const) {
       const src = workDraft.translations?.[loc];
       if (!src) continue;
       const obj: ProjectTranslation = {};
@@ -1008,15 +1008,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
       if (src.steps && src.steps.some((s) => Boolean(s.text?.trim()))) {
         obj.steps = [
           {
-            label: src.steps[0]?.label?.trim() || (loc === 'pt' ? 'Matéria' : 'Matière'),
+            label: src.steps[0]?.label?.trim() || (loc === 'pt' ? 'Matéria' : 'Material'),
             text: src.steps[0]?.text?.trim() || '',
           },
           {
-            label: src.steps[1]?.label?.trim() || (loc === 'pt' ? 'Forma' : 'Forme'),
+            label: src.steps[1]?.label?.trim() || (loc === 'pt' ? 'Forma' : 'Form'),
             text: src.steps[1]?.text?.trim() || '',
           },
           {
-            label: src.steps[2]?.label?.trim() || (loc === 'pt' ? 'Contexto' : 'Contexte'),
+            label: src.steps[2]?.label?.trim() || (loc === 'pt' ? 'Contexto' : 'Kontext'),
             text: src.steps[2]?.text?.trim() || '',
           },
         ];
@@ -1057,7 +1057,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       await refreshPortfolio();
       await refreshAdminStatus();
       resetWorkForm();
-      notify('ok', isEdit ? 'Artwork updated (EN / PT / FR).' : 'Artwork published (EN / PT / FR).');
+      notify('ok', isEdit ? 'Artwork updated (EN / PT / DE).' : 'Artwork published (EN / PT / DE).');
     } catch {
       notify('err', 'Network error saving artwork.');
     } finally {
@@ -1099,7 +1099,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setJournalLang('en');
 
     const ptStatic = UI_TRANSLATIONS.pt.journal.entries[entry.id];
-    const frStatic = UI_TRANSLATIONS.fr.journal.entries[entry.id];
+    const deStatic = UI_TRANSLATIONS.de.journal.entries[entry.id];
 
     const buildJournalLoc = (
       existing: JournalTranslation | undefined,
@@ -1125,10 +1125,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
     };
 
     const ptLoc = buildJournalLoc(entry.translations?.pt, ptStatic);
-    const frLoc = buildJournalLoc(entry.translations?.fr, frStatic);
+    const deLoc = buildJournalLoc(entry.translations?.de, deStatic);
     const translations: Partial<Record<ContentLocale, JournalTranslation>> = {
       ...(ptLoc ? { pt: ptLoc } : {}),
-      ...(frLoc ? { fr: frLoc } : {}),
+      ...(deLoc ? { de: deLoc } : {}),
     };
 
     setJournalDraft({ ...entry, translations });
@@ -1136,11 +1136,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setDetailsText(entry.details.join('\n'));
     setJournalIntroLangText({
       pt: (ptLoc?.introParagraphs ?? []).join('\n\n'),
-      fr: (frLoc?.introParagraphs ?? []).join('\n\n'),
+      de: (deLoc?.introParagraphs ?? []).join('\n\n'),
     });
     setJournalDetailsLangText({
       pt: (ptLoc?.details ?? []).join('\n'),
-      fr: (frLoc?.details ?? []).join('\n'),
+      de: (deLoc?.details ?? []).join('\n'),
     });
     window.requestAnimationFrame(() => {
       journalFormRef.current?.scrollIntoView({
@@ -1156,8 +1156,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setJournalDraft({ ...EMPTY_JOURNAL, translations: {} });
     setIntroText('');
     setDetailsText('');
-    setJournalIntroLangText({ pt: '', fr: '' });
-    setJournalDetailsLangText({ pt: '', fr: '' });
+    setJournalIntroLangText({ pt: '', de: '' });
+    setJournalDetailsLangText({ pt: '', de: '' });
   };
 
   const handleSaveJournal = async (e: React.FormEvent) => {
@@ -1177,7 +1177,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
 
     const cleanedTranslations: Partial<Record<ContentLocale, JournalTranslation>> = {};
-    for (const loc of ['pt', 'fr'] as const) {
+    for (const loc of ['pt', 'de'] as const) {
       const src = journalDraft.translations?.[loc];
       const paragraphs = journalIntroLangText[loc]
         .split(/\n{2,}/)
@@ -1254,8 +1254,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
       notify(
         'ok',
         isEdit
-          ? 'Journal entry updated (EN / PT / FR).'
-          : 'Journal entry published (EN / PT / FR).',
+          ? 'Journal entry updated (EN / PT / DE).'
+          : 'Journal entry published (EN / PT / DE).',
       );
     } catch {
       notify('err', 'Network error saving journal entry.');
@@ -2282,13 +2282,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasCategoryLocale(cat, 'fr') ||
-                              Boolean(UI_TRANSLATIONS.fr.portfolio.categories[cat.id])
+                              hasCategoryLocale(cat, 'de') ||
+                              Boolean(UI_TRANSLATIONS.de.portfolio.categories[cat.id])
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
                           >
-                            FR
+                            DE
                           </span>
                         </div>
                         {isConfirming && linkedWorksCount > 0 && (
@@ -2374,7 +2374,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 value={categoryLang}
                 onChange={setCategoryLang}
                 hasPt={hasCategoryLocale(categoryDraft, 'pt')}
-                hasFr={hasCategoryLocale(categoryDraft, 'fr')}
+                hasDe={hasCategoryLocale(categoryDraft, 'de')}
               />
 
               {categoryLang === 'en' ? (
@@ -2656,12 +2656,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasWorkLocale(work, 'fr') || Boolean(FR_PROJECTS[work.id])
+                              hasWorkLocale(work, 'de') || Boolean(DE_PROJECTS[work.id])
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
                           >
-                            FR
+                            DE
                           </span>
                         </div>
                       </div>
@@ -2740,7 +2740,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 value={workLang}
                 onChange={setWorkLang}
                 hasPt={hasWorkLocale(workDraft, 'pt')}
-                hasFr={hasWorkLocale(workDraft, 'fr')}
+                hasDe={hasWorkLocale(workDraft, 'de')}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-5">
@@ -3110,10 +3110,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           ? 'Forma'
                           : 'Contexto'
                       : idx === 0
-                        ? 'Matière'
+                        ? 'Material'
                         : idx === 1
-                          ? 'Forme'
-                          : 'Contexte';
+                          ? 'Form'
+                          : 'Kontext';
 
                   const currentStep =
                     workLang === 'en'
@@ -3143,16 +3143,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
                               const prevSteps: ProjectItem['steps'] =
                                 prevLoc.steps ?? [
                                   {
-                                    label: workLang === 'pt' ? 'Matéria' : 'Matière',
+                                    label: workLang === 'pt' ? 'Matéria' : 'Material',
                                     text: '',
                                   },
                                   {
-                                    label: workLang === 'pt' ? 'Forma' : 'Forme',
+                                    label: workLang === 'pt' ? 'Forma' : 'Form',
                                     text: '',
                                   },
                                   {
                                     label:
-                                      workLang === 'pt' ? 'Contexto' : 'Contexte',
+                                      workLang === 'pt' ? 'Contexto' : 'Kontext',
                                     text: '',
                                   },
                                 ];
@@ -3192,16 +3192,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
                               const prevSteps: ProjectItem['steps'] =
                                 prevLoc.steps ?? [
                                   {
-                                    label: workLang === 'pt' ? 'Matéria' : 'Matière',
+                                    label: workLang === 'pt' ? 'Matéria' : 'Material',
                                     text: '',
                                   },
                                   {
-                                    label: workLang === 'pt' ? 'Forma' : 'Forme',
+                                    label: workLang === 'pt' ? 'Forma' : 'Form',
                                     text: '',
                                   },
                                   {
                                     label:
-                                      workLang === 'pt' ? 'Contexto' : 'Contexte',
+                                      workLang === 'pt' ? 'Contexto' : 'Kontext',
                                     text: '',
                                   },
                                 ];
@@ -3330,13 +3330,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasJournalLocale(entry, 'fr') ||
-                              Boolean(UI_TRANSLATIONS.fr.journal.entries[entry.id])
+                              hasJournalLocale(entry, 'de') ||
+                              Boolean(UI_TRANSLATIONS.de.journal.entries[entry.id])
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
                           >
-                            FR
+                            DE
                           </span>
                         </div>
                       </div>
@@ -3421,10 +3421,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   Boolean(journalIntroLangText.pt.trim()) ||
                   Boolean(journalDetailsLangText.pt.trim())
                 }
-                hasFr={
-                  hasJournalLocale(journalDraft, 'fr') ||
-                  Boolean(journalIntroLangText.fr.trim()) ||
-                  Boolean(journalDetailsLangText.fr.trim())
+                hasDe={
+                  hasJournalLocale(journalDraft, 'de') ||
+                  Boolean(journalIntroLangText.de.trim()) ||
+                  Boolean(journalDetailsLangText.de.trim())
                 }
               />
 

@@ -153,23 +153,30 @@ export default function App() {
     const floorIds = ELEVATOR_FLOORS.map((f) => f.id);
 
     const handleScroll = () => {
-      const scrollMarker = window.scrollY + window.innerHeight * 0.36;
-
-      if (
-        window.innerHeight + window.scrollY >=
-        document.documentElement.scrollHeight - 48
-      ) {
-        setActiveFloor('contact');
-        return;
-      }
+      const triggerY = window.innerHeight * 0.36;
 
       let current: FloorItem['id'] = 'index';
       for (const id of floorIds) {
         const el = document.getElementById(id);
-        if (el && el.offsetTop <= scrollMarker) {
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= triggerY) {
           current = id;
         }
       }
+
+      const atPageBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 24;
+      if (atPageBottom) {
+        const contactEl = document.getElementById('contact');
+        const journalEl = document.getElementById('journal');
+        const contactTop = contactEl?.getBoundingClientRect().top ?? Infinity;
+        const journalTop = journalEl?.getBoundingClientRect().top ?? 0;
+        if (journalTop < -40 && contactTop <= window.innerHeight * 0.65) {
+          current = 'contact';
+        }
+      }
+
       setActiveFloor(current);
     };
 
