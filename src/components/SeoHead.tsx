@@ -65,9 +65,9 @@ const FAQ_BY_LANGUAGE: Record<
         'His studio has been based permanently in Sintra, Portugal since 1993. From 2010 to 2016 he also served as Sculpture Professor at the Faculty of Fine Arts, University of Porto (FBAUP).',
     },
     {
-      question: 'Who represents Volker Schnüttgen for exhibitions and acquisitions?',
+      question: 'How can I enquire about exhibitions, commissions, or acquisitions?',
       answer:
-        'Volker Schnüttgen is represented by zet gallery. Curatorial, institutional, and gallery enquiries can be submitted via the Contact section or directly at mail@volker-schnuettgen.com.',
+        'Curatorial, institutional, commission, and acquisition enquiries can be submitted via the Contact section or directly at mail@volker-schnuettgen.com.',
     },
   ],
   pt: [
@@ -89,7 +89,7 @@ const FAQ_BY_LANGUAGE: Record<
     {
       question: 'Como contactar para exposições, encomendas ou aquisições?',
       answer:
-        'Volker Schnüttgen é representado pela zet gallery. Pedidos curatoriais, institucionais ou de galeria podem ser enviados pelo formulário de contacto do site ou para mail@volker-schnuettgen.com.',
+        'Pedidos curatoriais, institucionais, de encomenda ou aquisição podem ser enviados através da secção de Contacto do site ou para mail@volker-schnuettgen.com.',
     },
   ],
   de: [
@@ -109,9 +109,9 @@ const FAQ_BY_LANGUAGE: Record<
         'Sein Atelier befindet sich seit 1993 dauerhaft in Sintra, Portugal. Von 2010 bis 2016 lehrte er zudem als Dozent für Bildhauerei an der FBAUP in Porto.',
     },
     {
-      question: 'Wer vertritt Volker Schnüttgen für Ausstellungen und Ankäufe?',
+      question: 'Wie kann man für Ausstellungen, Aufträge oder Ankäufe Kontakt aufnehmen?',
       answer:
-        'Volker Schnüttgen wird durch die zet gallery vertreten. Kuratorische, institutionelle oder Galerieanfragen können über das Kontaktformular oder per E-Mail an mail@volker-schnuettgen.com gesendet werden.',
+        'Kuratorische, institutionelle, Auftrags- oder Erwerbsanfragen können über den Bereich Kontakt oder per E-Mail an mail@volker-schnuettgen.com gesendet werden.',
     },
   ],
 };
@@ -357,7 +357,6 @@ export function SeoHead({
             },
           },
           email: 'mailto:mail@volker-schnuettgen.com',
-          telephone: '+351-962-370-193',
           url: `${origin}/`,
           knowsAbout: [
             'Sculpture',
@@ -374,11 +373,6 @@ export function SeoHead({
             'Calouste Gulbenkian Foundation Scholarship Berlin (2004)',
             'Capital Berlin Cultural Fund (2010)',
           ],
-        },
-        {
-          '@type': 'ArtGallery',
-          '@id': `${origin}/#representation`,
-          name: 'zet gallery',
         },
         {
           '@type': 'Place',

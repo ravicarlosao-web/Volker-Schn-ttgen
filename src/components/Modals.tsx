@@ -208,7 +208,11 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim() || submitting) return;
+    if (submitting) return;
+    if (!name.trim() || !email.trim() || !message.trim()) {
+      setSubmitError('Please provide your name, email address, and message.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -239,7 +243,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
     <ModalShell
       title={t.enquiryDialogTitle}
       eyebrow={t.enquiryEyebrow}
-      rightMeta="SINTRA / ZET GALLERY"
+      rightMeta="SINTRA, PORTUGAL"
       closeLabel={t.close}
       onClose={onClose}
     >

@@ -95,7 +95,27 @@ export function PortfolioCataloguePage({
           })}
         </div>
 
-        {/* Lead Full-Width Work Card */}
+        {/* Lead Full-Width Work Card or Empty State */}
+        {filteredWorks.length === 0 && (
+          <div className="border-t border-b border-black/15 py-16 text-center space-y-5">
+            <p className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#595959]">
+              {language === 'pt'
+                ? 'Sem obras publicadas nesta categoria.'
+                : language === 'de'
+                  ? 'Derzeit keine veröffentlichten Werke in dieser Kategorie.'
+                  : 'No published works in this category yet.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => onChangeCategory('ALL')}
+              className="inline-flex items-center gap-2 border border-black px-5 py-3 font-mono text-[10px] tracking-[0.14em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+            >
+              <span>{t.allWorksBtn}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {leadWork && (
           <button
             type="button"

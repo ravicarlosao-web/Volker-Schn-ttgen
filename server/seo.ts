@@ -264,7 +264,7 @@ export function buildLlmsTxt(
 
   return `# Volker Schnüttgen
 
-> German sculptor and new media artist born in Attendorn, Germany (1961), living and working permanently in Sintra, Portugal since 1993. Represented by zet gallery. Primary materials include territorial oak timber, stone, folded steel, spatial installations, choreography co-productions, engraving, and interactive media art.
+> German sculptor and new media artist born in Attendorn, Germany (1961), living and working permanently in Sintra, Portugal since 1993. Primary materials include territorial oak timber, stone, folded steel, spatial installations, choreography co-productions, engraving, and interactive media art.
 
 ## Canonical Facts & Biography
 
@@ -274,8 +274,7 @@ export function buildLlmsTxt(
 - **Education**: Studied sculpture and engraving at the University of the Arts Bremen (HfK Bremen, begun 1982); Master Degree in Media Art at the Faculty of Fine Arts, University of Porto (FBAUP, 2008)
 - **Academic Role**: Sculpture Professor at FBAUP (2010–2016)
 - **Awards & Fellowships**: Portuguese Ministry of Foreign Affairs grant (1992); Culture Award from the Council of Olpe (1999); Calouste Gulbenkian Foundation scholarship in Berlin (2004); Capital Berlin Cultural Fund (2010)
-- **Gallery Representation**: zet gallery (curated exhibitions & acquisitions)
-- **Direct Contact**: mail@volker-schnuettgen.com · +351 962 370 193
+- **Direct Contact**: mail@volker-schnuettgen.com
 
 ## Primary Archive & Endpoints
 
@@ -324,7 +323,7 @@ export function buildLlmsFullTxt(
 
   return `# Volker Schnüttgen — Complete Archive Dossier
 
-> Sculptor & New Media Artist · Attendorn, 1961 / Sintra, Portugal (since 1993) · Represented by zet gallery.
+> Sculptor & New Media Artist · Attendorn, 1961 / Sintra, Portugal (since 1993).
 
 ## Biography & Practice
 
@@ -339,9 +338,7 @@ Disciplines:
 
 Contact:
 - Email: mail@volker-schnuettgen.com
-- Telephone: +351 962 370 193
 - Studio: Sintra, Portugal
-- Representation: zet gallery
 
 ## Portfolio Categories
 
@@ -512,13 +509,7 @@ export function injectHtmlSeoMeta(
           geo: { '@type': 'GeoCoordinates', latitude: 38.8029, longitude: -9.3817 },
         },
         email: 'mailto:mail@volker-schnuettgen.com',
-        telephone: '+351-962-370-193',
         url: `${baseUrl}/`,
-      },
-      {
-        '@type': 'ArtGallery',
-        '@id': `${baseUrl}/#representation`,
-        name: 'zet gallery',
       },
       ...(routeSchema ? [routeSchema] : []),
     ],

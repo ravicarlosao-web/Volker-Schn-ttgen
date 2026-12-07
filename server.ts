@@ -353,7 +353,6 @@ function collectPortfolioImageUrls(
   }
   if (portfolio.heroImage) urls.add(portfolio.heroImage);
   if (portfolio.practiceImage) urls.add(portfolio.practiceImage);
-  if (portfolio.modelImage) urls.add(portfolio.modelImage);
   for (const cat of portfolio.categories) {
     if (cat.image) urls.add(cat.image);
   }
@@ -469,7 +468,7 @@ app.get('/api/admin/status', requireAdmin, async (_req, res) => {
       cloudinaryConfigured: isCloudinaryConfigured(),
       sync: computeCloudSyncStats(portfolio),
       counts: {
-        siteImages: portfolio.heroImages.length + 2,
+        siteImages: portfolio.heroImages.length + 1,
         categories: portfolio.categories.length,
         projects: portfolio.projects.length,
         journal: portfolio.journalEntries.length,
@@ -564,7 +563,7 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
       imagesUploaded,
       sync,
       counts: {
-        siteImages: verified.heroImages.length + 2,
+        siteImages: verified.heroImages.length + 1,
         categories: verified.categories.length,
         projects: verified.projects.length,
         journal: verified.journalEntries.length,
@@ -776,12 +775,22 @@ async function handleDeleteCategoryRoute(req: Request, res: Response) {
       res.status(400).json({ error: 'Category id is required.' });
       return;
     }
-    const deleted = await removeCategory(id);
-    if (!deleted) {
+    const result = await removeCategory(id);
+    if (result.reason === 'LAST_CATEGORY') {
+      res.status(409).json({
+        error: 'At least one portfolio category must remain active.',
+      });
+      return;
+    }
+    if (!result.deleted) {
       res.status(404).json({ error: 'Category not found in database.' });
       return;
     }
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      reassignedCount: result.reassignedCount,
+      reassignedTo: result.reassignedTo,
+    });
   } catch (err) {
     handleRouteError(res, err, 'Unable to delete category.');
   }
@@ -857,15 +866,15 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
     ] = [
       {
         label: cleanString(rawSteps[0]?.label, 60) || 'Material',
-        text: cleanString(rawSteps[0]?.text, 600, true) || lead,
+        text: cleanString(rawSteps[0]?.text, 600, true),
       },
       {
         label: cleanString(rawSteps[1]?.label, 60) || 'Form',
-        text: cleanString(rawSteps[1]?.text, 600, true) || lead,
+        text: cleanString(rawSteps[1]?.text, 600, true),
       },
       {
         label: cleanString(rawSteps[2]?.label, 60) || 'Context',
-        text: cleanString(rawSteps[2]?.text, 600, true) || context,
+        text: cleanString(rawSteps[2]?.text, 600, true),
       },
     ];
 
@@ -949,15 +958,15 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     ] = [
       {
         label: cleanString(rawSteps[0]?.label, 60) || 'Material',
-        text: cleanString(rawSteps[0]?.text, 600, true) || lead,
+        text: cleanString(rawSteps[0]?.text, 600, true),
       },
       {
         label: cleanString(rawSteps[1]?.label, 60) || 'Form',
-        text: cleanString(rawSteps[1]?.text, 600, true) || lead,
+        text: cleanString(rawSteps[1]?.text, 600, true),
       },
       {
         label: cleanString(rawSteps[2]?.label, 60) || 'Context',
-        text: cleanString(rawSteps[2]?.text, 600, true) || context,
+        text: cleanString(rawSteps[2]?.text, 600, true),
       },
     ];
 
@@ -1027,27 +1036,24 @@ app.post('/api/admin/journal', requireAdmin, async (req, res) => {
       : 'EXHIBITION';
     const subtitle = cleanString(req.body?.subtitle, 500, true);
     const image = cleanString(req.body?.image, 1200);
-    const creditLabel = cleanString(req.body?.creditLabel, 80) || 'CURATED BY';
-    const creditValue = cleanString(req.body?.creditValue, 160) || 'ZET GALLERY';
-    const secondaryLabel = cleanString(req.body?.secondaryLabel, 80) || 'VENUE';
-    const secondaryValue =
-      cleanString(req.body?.secondaryValue, 160) || date;
+    const creditLabel = cleanString(req.body?.creditLabel, 80);
+    const creditValue = cleanString(req.body?.creditValue, 160);
+    const secondaryLabel = cleanString(req.body?.secondaryLabel, 80);
+    const secondaryValue = cleanString(req.body?.secondaryValue, 160);
     const introParagraphs = Array.isArray(req.body?.introParagraphs)
       ? (req.body.introParagraphs as unknown[])
           .map((p) => cleanString(p, 2000, true))
           .filter(Boolean)
-      : [subtitle];
-    const largeHeading = cleanString(req.body?.largeHeading, 180) || title;
-    const largeHeadingText =
-      cleanString(req.body?.largeHeadingText, 2500, true) || subtitle;
-    const subHeading = cleanString(req.body?.subHeading, 180) || 'Practice & Space';
-    const subHeadingText =
-      cleanString(req.body?.subHeadingText, 2500, true) || subtitle;
+      : [];
+    const largeHeading = cleanString(req.body?.largeHeading, 180);
+    const largeHeadingText = cleanString(req.body?.largeHeadingText, 2500, true);
+    const subHeading = cleanString(req.body?.subHeading, 180);
+    const subHeadingText = cleanString(req.body?.subHeadingText, 2500, true);
     const details = Array.isArray(req.body?.details)
       ? (req.body.details as unknown[])
           .map((d) => cleanString(d, 1000, true))
           .filter(Boolean)
-      : [subtitle];
+      : [];
 
     if (!rawSlug || !title || !subtitle || !isSafeAssetUrl(image)) {
       res.status(400).json({
@@ -1071,12 +1077,12 @@ app.post('/api/admin/journal', requireAdmin, async (req, res) => {
       creditValue,
       secondaryLabel,
       secondaryValue,
-      introParagraphs: introParagraphs.length > 0 ? introParagraphs : [subtitle],
+      introParagraphs: introParagraphs.length > 0 ? introParagraphs : [],
       largeHeading,
       largeHeadingText,
       subHeading,
       subHeadingText,
-      details: details.length > 0 ? details : [subtitle],
+      details,
       featured: req.body?.featured !== undefined ? Boolean(req.body.featured) : true,
       ...(translations ? { translations } : {}),
     };
@@ -1102,27 +1108,24 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
       : 'EXHIBITION';
     const subtitle = cleanString(req.body?.subtitle, 500, true);
     const image = cleanString(req.body?.image, 1200);
-    const creditLabel = cleanString(req.body?.creditLabel, 80) || 'CURATED BY';
-    const creditValue = cleanString(req.body?.creditValue, 160) || 'ZET GALLERY';
-    const secondaryLabel = cleanString(req.body?.secondaryLabel, 80) || 'VENUE';
-    const secondaryValue =
-      cleanString(req.body?.secondaryValue, 160) || date;
+    const creditLabel = cleanString(req.body?.creditLabel, 80);
+    const creditValue = cleanString(req.body?.creditValue, 160);
+    const secondaryLabel = cleanString(req.body?.secondaryLabel, 80);
+    const secondaryValue = cleanString(req.body?.secondaryValue, 160);
     const introParagraphs = Array.isArray(req.body?.introParagraphs)
       ? (req.body.introParagraphs as unknown[])
           .map((p) => cleanString(p, 2000, true))
           .filter(Boolean)
-      : [subtitle];
-    const largeHeading = cleanString(req.body?.largeHeading, 180) || title;
-    const largeHeadingText =
-      cleanString(req.body?.largeHeadingText, 2500, true) || subtitle;
-    const subHeading = cleanString(req.body?.subHeading, 180) || 'Practice & Space';
-    const subHeadingText =
-      cleanString(req.body?.subHeadingText, 2500, true) || subtitle;
+      : [];
+    const largeHeading = cleanString(req.body?.largeHeading, 180);
+    const largeHeadingText = cleanString(req.body?.largeHeadingText, 2500, true);
+    const subHeading = cleanString(req.body?.subHeading, 180);
+    const subHeadingText = cleanString(req.body?.subHeadingText, 2500, true);
     const details = Array.isArray(req.body?.details)
       ? (req.body.details as unknown[])
           .map((d) => cleanString(d, 1000, true))
           .filter(Boolean)
-      : [subtitle];
+      : [];
 
     if (!id || !title || !subtitle || !isSafeAssetUrl(image)) {
       res.status(400).json({ error: 'Invalid journal entry payload.' });
@@ -1147,12 +1150,12 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
       creditValue,
       secondaryLabel,
       secondaryValue,
-      introParagraphs: introParagraphs.length > 0 ? introParagraphs : [subtitle],
+      introParagraphs: introParagraphs.length > 0 ? introParagraphs : [],
       largeHeading,
       largeHeadingText,
       subHeading,
       subHeadingText,
-      details: details.length > 0 ? details : [subtitle],
+      details,
       featured: req.body?.featured !== undefined ? Boolean(req.body.featured) : true,
       ...(translations ? { translations } : {}),
     };

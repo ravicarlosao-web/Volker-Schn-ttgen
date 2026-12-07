@@ -277,7 +277,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
     studio: {
       eyebrow: 'FLOOR 00 — BIOGRAPHY',
       title: 'Biography',
-      subtitle: 'Sintra, Portugal since 1993. Represented by zet gallery.',
+      subtitle: 'Sintra, Portugal since 1993.',
       bio: 'Born in Attendorn, Germany, in 1961, Volker Schnüttgen began studying sculpture and engraving at the Bremen University of Arts in 1982 and completed his Master Degree in Media Art at FBAUP in 2008. Recipient of a Portuguese Ministry of Foreign Affairs grant (1992), the Culture Award from the Council of Olpe (1999), a Calouste Gulbenkian Foundation scholarship in Berlin (2004) and the Capital Berlin Cultural Fund (2010), he lives and works permanently in Sintra since 1993.',
       groundFloor: 'GROUND FLOOR',
       caption: 'SINTRA STUDIO — SPATIAL STUDY & ARCHIVE',
@@ -382,7 +382,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         subjectOptions: [
           'Exhibition / Curatorial',
           'Public / Site Commission',
-          'Gallery & Acquisition (zet gallery)',
+          'Gallery & Acquisition',
           'Publication / Press',
         ],
         scopeLabel: 'CONTEXT',
@@ -398,7 +398,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         submitBtn: 'SEND ENQUIRY',
         confirmedTitle: 'Enquiry prepared',
         confirmedBody: (name, subject) =>
-          `Thank you, ${name}. Your ${subject.toLowerCase()} note is ready for the Sintra studio and zet gallery.`,
+          `Thank you, ${name}. Your ${subject.toLowerCase()} note is ready for the Sintra studio.`,
         newEnquiryBtn: 'NEW ENQUIRY',
       },
       directContact: 'DIRECT CONTACT',
@@ -423,10 +423,10 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       enquiryEyebrow: 'FLOOR B2 — CONTACT VOLKER SCHNÜTTGEN',
       enquiryTitle: 'Send an Enquiry',
       enquiryMeta:
-        'Direct studio contact: mail@volker-schnuettgen.com · +351 962 370 193 · Represented by zet gallery.',
+        'Direct studio contact: mail@volker-schnuettgen.com · Sintra, Portugal.',
       enquiryPreparedTitle: 'Enquiry prepared',
       enquiryPreparedBody: (name, subject) =>
-        `Thank you, ${name}. Your ${subject.toLowerCase()} message has been prepared for the Sintra studio and zet gallery.`,
+        `Thank you, ${name}. Your ${subject.toLowerCase()} message has been prepared for the Sintra studio.`,
       nameLabel: 'NAME / INSTITUTION *',
       namePlaceholder: 'Your name or institution',
       emailLabel: 'EMAIL ADDRESS *',
@@ -435,7 +435,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       subjectOptions: [
         'Exhibition / Curatorial',
         'Public / Site Commission',
-        'Gallery & Acquisition (zet gallery)',
+        'Gallery & Acquisition',
         'Publication / Press',
       ],
       messageLabel: 'MESSAGE *',
@@ -450,7 +450,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       privacyBody2:
         'Contact details submitted via enquiry are used solely to respond to curatorial, institutional or gallery correspondence.',
       privacyMeta:
-        'CONTACT: MAIL@VOLKER-SCHNUETTGEN.COM · +351 962 370 193 · SINTRA, PORTUGAL',
+        'CONTACT: MAIL@VOLKER-SCHNUETTGEN.COM · SINTRA, PORTUGAL',
     },
   },
 
@@ -571,7 +571,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
     studio: {
       eyebrow: 'PISO 00 — BIOGRAFIA',
       title: 'Biografia',
-      subtitle: 'Sintra, Portugal desde 1993. Representado pela zet gallery.',
+      subtitle: 'Sintra, Portugal desde 1993.',
       bio: 'Nascido em Attendorn, Alemanha, em 1961, Volker Schnüttgen iniciou estudos de escultura e gravura na Universidade das Artes de Bremen em 1982 e concluiu o Mestrado em Arte Multimédia na FBAUP em 2008. Bolseiro do Ministério dos Negócios Estrangeiros português (1992), distinguido com o Prémio de Cultura do Conselho de Olpe (1999), bolseiro da Fundação Calouste Gulbenkian em Berlim (2004) e apoiado pelo Capital Berlin Cultural Fund (2010), vive e trabalha permanentemente em Sintra desde 1993.',
       groundFloor: 'PISO TÉRREO',
       caption: 'ESTÚDIO DE SINTRA — ESTUDO ESPACIAL & ARQUIVO',
@@ -676,7 +676,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         subjectOptions: [
           'Exposição / Curadoria',
           'Encomenda Pública / Sítio',
-          'Galeria & Aquisição (zet gallery)',
+          'Galeria & Aquisição',
           'Publicação / Imprensa',
         ],
         scopeLabel: 'CONTEXTO',
@@ -692,7 +692,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         submitBtn: 'ENVIAR PEDIDO',
         confirmedTitle: 'Pedido preparado',
         confirmedBody: (name, subject) =>
-          `Obrigado, ${name}. A sua nota sobre ${subject.toLowerCase()} foi preparada para o estúdio em Sintra e para a zet gallery.`,
+          `Obrigado, ${name}. A sua nota sobre ${subject.toLowerCase()} foi preparada para o estúdio em Sintra.`,
         newEnquiryBtn: 'NOVO PEDIDO',
       },
       directContact: 'CONTACTO DIRETO',
@@ -717,10 +717,10 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       enquiryEyebrow: 'PISO B2 — CONTACTAR VOLKER SCHNÜTTGEN',
       enquiryTitle: 'Enviar Pedido',
       enquiryMeta:
-        'Contacto direto do estúdio: mail@volker-schnuettgen.com · +351 962 370 193 · Representado pela zet gallery.',
+        'Contacto direto do estúdio: mail@volker-schnuettgen.com · Sintra, Portugal.',
       enquiryPreparedTitle: 'Pedido preparado',
       enquiryPreparedBody: (name, subject) =>
-        `Obrigado, ${name}. A sua mensagem sobre ${subject.toLowerCase()} foi preparada para o estúdio em Sintra e para a zet gallery.`,
+        `Obrigado, ${name}. A sua mensagem sobre ${subject.toLowerCase()} foi preparada para o estúdio em Sintra.`,
       nameLabel: 'NOME / INSTITUIÇÃO *',
       namePlaceholder: 'O seu nome ou instituição',
       emailLabel: 'ENDEREÇO DE EMAIL *',
@@ -729,7 +729,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       subjectOptions: [
         'Exposição / Curadoria',
         'Encomenda Pública / Sítio',
-        'Galeria & Aquisição (zet gallery)',
+        'Galeria & Aquisição',
         'Publicação / Imprensa',
       ],
       messageLabel: 'MENSAGEM *',
@@ -744,7 +744,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       privacyBody2:
         'Os dados de contacto submetidos através de pedido são utilizados exclusivamente para responder a correspondência curatorial, institucional ou de galeria.',
       privacyMeta:
-        'CONTACTO: MAIL@VOLKER-SCHNUETTGEN.COM · +351 962 370 193 · SINTRA, PORTUGAL',
+        'CONTACTO: MAIL@VOLKER-SCHNUETTGEN.COM · SINTRA, PORTUGAL',
     },
   },
 
@@ -865,7 +865,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
     studio: {
       eyebrow: 'EBENE 00 — BIOGRAFIE',
       title: 'Biografie',
-      subtitle: 'Seit 1993 in Sintra, Portugal. Vertreten durch die zet gallery.',
+      subtitle: 'Seit 1993 in Sintra, Portugal.',
       bio: '1961 in Attendorn, Deutschland, geboren, begann Volker Schnüttgen 1982 das Studium der Bildhauerei und Grafik an der Hochschule für Künste Bremen und schloss 2008 den Master in Medienkunst an der FBAUP ab. Ausgezeichnet mit einem Stipendium des portugiesischen Außenministeriums (1992), dem Kulturpreis des Kreises Olpe (1999), einem Stipendium der Stiftung Calouste Gulbenkian in Berlin (2004) sowie der Förderung durch den Hauptstadtkulturfonds Berlin (2010), lebt und arbeitet er seit 1993 dauerhaft in Sintra.',
       groundFloor: 'ERDGESCHOSS',
       caption: 'ATELIER SINTRA — RAUMSTUDIE & ARCHIV',
@@ -970,7 +970,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         subjectOptions: [
           'Ausstellung / Kuration',
           'Kunst im öffentlichen Raum',
-          'Galerie & Erwerb (zet gallery)',
+          'Galerie & Erwerb',
           'Publikation / Presse',
         ],
         scopeLabel: 'KONTEXT',
@@ -986,7 +986,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         submitBtn: 'ANFRAGE SENDEN',
         confirmedTitle: 'Anfrage vorbereitet',
         confirmedBody: (name, subject) =>
-          `Vielen Dank, ${name}. Ihre Anfrage zum Thema ${subject.toLowerCase()} wurde für das Atelier in Sintra und die zet gallery vorbereitet.`,
+          `Vielen Dank, ${name}. Ihre Anfrage zum Thema ${subject.toLowerCase()} wurde für das Atelier in Sintra vorbereitet.`,
         newEnquiryBtn: 'NEUE ANFRAGE',
       },
       directContact: 'DIREKTKONTAKT',
@@ -1011,10 +1011,10 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       enquiryEyebrow: 'EBENE B2 — KONTAKT VOLKER SCHNÜTTGEN',
       enquiryTitle: 'Anfrage senden',
       enquiryMeta:
-        'Direktkontakt Atelier: mail@volker-schnuettgen.com · +351 962 370 193 · Vertreten durch zet gallery.',
+        'Direktkontakt Atelier: mail@volker-schnuettgen.com · Sintra, Portugal.',
       enquiryPreparedTitle: 'Anfrage vorbereitet',
       enquiryPreparedBody: (name, subject) =>
-        `Vielen Dank, ${name}. Ihre Nachricht zum Thema ${subject.toLowerCase()} wurde für das Atelier in Sintra und die zet gallery vorbereitet.`,
+        `Vielen Dank, ${name}. Ihre Nachricht zum Thema ${subject.toLowerCase()} wurde für das Atelier in Sintra vorbereitet.`,
       nameLabel: 'NAME / INSTITUTION *',
       namePlaceholder: 'Ihr Name oder Ihre Institution',
       emailLabel: 'E-MAIL-ADRESSE *',
@@ -1023,7 +1023,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       subjectOptions: [
         'Ausstellung / Kuration',
         'Kunst im öffentlichen Raum',
-        'Galerie & Erwerb (zet gallery)',
+        'Galerie & Erwerb',
         'Publikation / Presse',
       ],
       messageLabel: 'NACHRICHT *',
@@ -1038,7 +1038,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       privacyBody2:
         'Über das Kontaktformular übermittelte Angaben werden ausschließlich zur Beantwortung kuratorischer, institutioneller oder galeristischer Anfragen verwendet.',
       privacyMeta:
-        'KONTAKT: MAIL@VOLKER-SCHNUETTGEN.COM · +351 962 370 193 · SINTRA, PORTUGAL',
+        'KONTAKT: MAIL@VOLKER-SCHNUETTGEN.COM · SINTRA, PORTUGAL',
     },
   },
 };

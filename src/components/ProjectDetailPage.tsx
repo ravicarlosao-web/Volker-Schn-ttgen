@@ -120,55 +120,63 @@ export function ProjectDetailPage({
         </div>
 
         {/* Section A–A / Approach */}
-        <section className="mt-24 lg:mt-28">
-          <div className="flex items-center gap-5">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
-              {t.sectionLabel}
-            </span>
-            <div className="h-px flex-1 bg-black/20" />
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#666666] whitespace-nowrap">
-              {t.approachLabel}
-            </span>
-          </div>
-
-          <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <RevealLine>
-              <h2 className="text-[38px] sm:text-[50px] lg:text-[58px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
-                {t.approachHeading}
-              </h2>
-            </RevealLine>
-            <RevealLine delay={0.08}>
-              <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[260px]">
-                {t.approachSubtitle}
-              </p>
-            </RevealLine>
-          </div>
-
-          {/* 3 Horizontal Structured Rows */}
-          <div className="divide-y divide-black/15 border-b border-black/15">
-            {localizedProject.steps.map((step, idx) => (
-              <div
-                key={step.label}
-                className="py-10 lg:py-12 grid grid-cols-1 md:grid-cols-12 gap-6 items-start"
-              >
-                <div className="md:col-span-5">
-                  <RevealLine delay={idx * 0.04}>
-                    <h3 className="text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black">
-                      {step.label}
-                    </h3>
-                  </RevealLine>
-                </div>
-                <div className="md:col-span-7">
-                  <RevealBlock delay={idx * 0.05 + 0.04}>
-                    <p className="text-[20px] sm:text-[24px] lg:text-[27px] leading-[1.32] font-normal tracking-[-0.015em] text-black">
-                      {step.text}
-                    </p>
-                  </RevealBlock>
-                </div>
+        {(() => {
+          const populatedSteps = localizedProject.steps.filter((s) =>
+            Boolean(s.text?.trim()),
+          );
+          if (populatedSteps.length === 0) return null;
+          return (
+            <section className="mt-24 lg:mt-28">
+              <div className="flex items-center gap-5">
+                <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
+                  {t.sectionLabel}
+                </span>
+                <div className="h-px flex-1 bg-black/20" />
+                <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#666666] whitespace-nowrap">
+                  {t.approachLabel}
+                </span>
               </div>
-            ))}
-          </div>
-        </section>
+
+              <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <RevealLine>
+                  <h2 className="text-[38px] sm:text-[50px] lg:text-[58px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
+                    {t.approachHeading}
+                  </h2>
+                </RevealLine>
+                <RevealLine delay={0.08}>
+                  <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[260px]">
+                    {t.approachSubtitle}
+                  </p>
+                </RevealLine>
+              </div>
+
+              {/* Horizontal Structured Rows */}
+              <div className="divide-y divide-black/15 border-b border-black/15">
+                {populatedSteps.map((step, idx) => (
+                  <div
+                    key={`${step.label}-${idx}`}
+                    className="py-10 lg:py-12 grid grid-cols-1 md:grid-cols-12 gap-6 items-start"
+                  >
+                    <div className="md:col-span-5">
+                      <RevealLine delay={idx * 0.04}>
+                        <h3 className="text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black">
+                          {step.label}
+                        </h3>
+                      </RevealLine>
+                    </div>
+                    <div className="md:col-span-7">
+                      <RevealBlock delay={idx * 0.05 + 0.04}>
+                        <p className="text-[20px] sm:text-[24px] lg:text-[27px] leading-[1.32] font-normal tracking-[-0.015em] text-black">
+                          {step.text}
+                        </p>
+                      </RevealBlock>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
 
         {/* 3-Column Vertical Gallery Triptych */}
         <section className="mt-16 lg:mt-20">

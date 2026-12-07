@@ -46,7 +46,11 @@ export function ContactFooterSection({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim() || submitting) return;
+    if (submitting) return;
+    if (!name.trim() || !email.trim() || !message.trim()) {
+      setSubmitError('Please provide your name, email address, and message.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError('');
     try {

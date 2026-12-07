@@ -18,7 +18,9 @@ export function JournalSection({
   const { journalEntries } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].journal;
 
-  const featuredEntries = journalEntries.filter((entry) => entry.featured);
+  const featuredOnly = journalEntries.filter((entry) => entry.featured);
+  const featuredEntries =
+    featuredOnly.length > 0 ? featuredOnly : journalEntries.slice(0, 3);
 
   return (
     <section

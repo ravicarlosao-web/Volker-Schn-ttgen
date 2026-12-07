@@ -83,6 +83,19 @@ interface ImageFieldProps {
   allowClear?: boolean;
 }
 
+const STUDIO_ASSET_PRESETS: Array<{ label: string; url: string }> = [
+  { label: 'Hero Slide 01 — Oak & Stone', url: '/assets/aistudio/slider_01_95d9ad15.jpg' },
+  { label: 'Hero Slide 02 — Studio Volume', url: '/assets/aistudio/slider_02_8fd2adff.jpg' },
+  { label: 'Hero Slide 03 — Folded Steel', url: '/assets/aistudio/slider_03_3c3f44fb.jpg' },
+  { label: 'Hero Slide 04 — Archive Light', url: '/assets/aistudio/slider_04_4f53d0ea.jpg' },
+  { label: 'Practice — Carved Timber', url: '/assets/aistudio/image_f7f5a308.png' },
+  { label: 'Stone — Monolith Study', url: '/assets/aistudio/image_24aab1ca.png' },
+  { label: 'Wood — Territorial Trunk', url: '/assets/aistudio/image_0b1bd13d.png' },
+  { label: 'Steel — Structural Plane', url: '/assets/aistudio/image_fe1ed88a.png' },
+  { label: 'Installation — Habitat Stage', url: '/assets/aistudio/image_12ed1e67.png' },
+  { label: 'Exhibition — Spatial Study', url: '/assets/aistudio/image_47f26e32.png' },
+];
+
 function ImageField({
   label,
   value,
@@ -155,25 +168,23 @@ function ImageField({
               className="w-full h-full object-cover"
             />
           </div>
-          <button
-            type="button"
-            disabled={isUploading}
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={handleDrop}
-            className="w-full inline-flex items-center justify-center gap-2 border border-black/30 px-3 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
-            <span>
-              {isUploading
-                ? 'UPLOADING IMAGE...'
-                : cloudinaryConfigured
-                  ? 'REPLACE PHOTO (CLOUDINARY)'
-                  : 'REPLACE PHOTO'}
-            </span>
-          </button>
+          {cloudinaryConfigured && (
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={() => inputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={handleDrop}
+              className="w-full inline-flex items-center justify-center gap-2 border border-black/30 px-3 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>
+                {isUploading ? 'UPLOADING IMAGE...' : 'REPLACE PHOTO (CLOUDINARY)'}
+              </span>
+            </button>
+          )}
         </div>
-      ) : (
+      ) : cloudinaryConfigured ? (
         <button
           type="button"
           disabled={isUploading}
@@ -186,14 +197,41 @@ function ImageField({
           <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
             {isUploading
               ? 'UPLOADING IMAGE...'
-              : cloudinaryConfigured
-                ? 'SELECT OR DROP IMAGE (CLOUDINARY)'
-                : 'SELECT OR DROP IMAGE TO UPLOAD'}
+              : 'SELECT OR DROP IMAGE (CLOUDINARY)'}
           </span>
           <span className="font-mono text-[9px] tracking-[0.08em] uppercase text-[#666666]">
             JPG, PNG, WEBP OR GIF · MAX 5MB
           </span>
         </button>
+      ) : null}
+
+      {!cloudinaryConfigured && (
+        <div className="border border-black/15 bg-[#fafafa] p-3 space-y-2">
+          <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#595959]">
+            STUDIO ASSET OR LOCAL PATH (/assets/...)
+          </span>
+          <select
+            value={STUDIO_ASSET_PRESETS.some((p) => p.url === value) ? value : ''}
+            onChange={(e) => {
+              if (e.target.value) onChange(e.target.value);
+            }}
+            className="w-full bg-white border border-black/20 px-2.5 py-1.5 font-mono text-[10px] text-black focus:border-black focus:outline-none"
+          >
+            <option value="">Choose studio photograph...</option>
+            {STUDIO_ASSET_PRESETS.map((preset) => (
+              <option key={preset.url} value={preset.url}>
+                {preset.label}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="/assets/aistudio/slider_01_95d9ad15.jpg"
+            className="w-full bg-white border border-black/20 px-2.5 py-1.5 font-mono text-[10px] text-black focus:border-black focus:outline-none"
+          />
+        </div>
       )}
     </div>
   );
@@ -304,16 +342,16 @@ const EMPTY_JOURNAL: JournalEntry = {
   title: '',
   subtitle: '',
   image: '',
-  creditLabel: 'CURATED BY',
-  creditValue: 'ZET GALLERY',
-  secondaryLabel: 'VENUE',
-  secondaryValue: 'PORTUGAL',
-  introParagraphs: [''],
+  creditLabel: '',
+  creditValue: '',
+  secondaryLabel: '',
+  secondaryValue: '',
+  introParagraphs: [],
   largeHeading: '',
   largeHeadingText: '',
-  subHeading: 'Material & Space',
+  subHeading: '',
   subHeadingText: '',
-  details: [''],
+  details: [],
   featured: true,
   translations: {},
 };
@@ -362,7 +400,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const {
     heroImages: liveHeroImages,
     practiceImage: livePracticeImage,
-    modelImage: liveModelImage,
     categories,
     projects,
     journalEntries,
@@ -420,7 +457,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
   // Hero & Site images state
   const [heroDrafts, setHeroDrafts] = useState<string[]>(liveHeroImages);
   const [practiceDraft, setPracticeDraft] = useState(livePracticeImage);
-  const [modelDraft, setModelDraft] = useState(liveModelImage);
   const [heroSaving, setHeroSaving] = useState(false);
 
   // Category state
@@ -473,8 +509,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
   }, [livePracticeImage]);
 
   useEffect(() => {
-    setModelDraft(liveModelImage);
-  }, [liveModelImage]);
+    if (
+      !editingWorkId &&
+      categories.length > 0 &&
+      !categories.some((c) => c.id === workDraft.portfolioCategory)
+    ) {
+      setWorkDraft((prev) => ({
+        ...prev,
+        portfolioCategory: categories[0].id,
+      }));
+    }
+  }, [editingWorkId, categories, workDraft.portfolioCategory]);
 
   useEffect(() => {
     setConfirmDeleteTarget(null);
@@ -514,6 +559,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       const res = await fetch(url, { ...init, headers });
       if (res.status === 401) {
         setToken(null);
+        setAuthError('Session expired. Please sign in again.');
         notify('err', 'Session expired. Please sign in again.');
       }
       return res;
@@ -768,7 +814,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
           heroImage: validHeroImages[0],
           heroImages: validHeroImages,
           practiceImage: practiceDraft.trim() || undefined,
-          modelImage: modelDraft.trim() || undefined,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -889,7 +934,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
         `/api/admin/categories?id=${encodeURIComponent(id)}`,
         { method: 'DELETE' },
       );
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        reassignedCount?: number;
+        reassignedTo?: string | null;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to delete category.');
         if (res.status === 404) {
@@ -901,7 +950,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
       if (editingCategoryId === id) resetCategoryForm();
       await refreshPortfolio();
       await refreshAdminStatus();
-      notify('ok', 'Category deleted.');
+      const movedCount = Number(body.reassignedCount || 0);
+      notify(
+        'ok',
+        movedCount > 0 && body.reassignedTo
+          ? `Category deleted (moved ${movedCount} work${movedCount === 1 ? '' : 's'} to ${body.reassignedTo}).`
+          : 'Category deleted.',
+      );
     } catch {
       notify('err', 'Network error deleting category.');
     } finally {
@@ -1227,12 +1282,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
       const payload: JournalEntry = {
         ...journalDraft,
-        introParagraphs:
-          introParagraphs.length > 0
-            ? introParagraphs
-            : [journalDraft.subtitle.trim()],
-        details:
-          details.length > 0 ? details : [journalDraft.subtitle.trim()],
+        introParagraphs,
+        details,
         translations:
           Object.keys(cleanedTranslations).length > 0
             ? cleanedTranslations
@@ -1332,6 +1383,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       }
       setConfirmDeleteTarget(null);
       setEnquiries((prev) => prev.filter((item) => item.id !== id));
+      await refreshAdminStatus();
       notify('ok', 'Enquiry deleted.');
     } catch {
       notify('err', 'Network error deleting enquiry.');
@@ -1609,7 +1661,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       id: 'hero',
       code: '02',
       label: 'SITE IMAGES',
-      meta: '03',
+      meta: String(liveHeroImages.length + 1).padStart(2, '0'),
     },
     {
       id: 'categories',
@@ -2171,14 +2223,23 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   cloudinaryConfigured={cloudinaryConfigured}
                   previewAspect="aspect-[4/4]"
                 />
-                <ImageField
-                  label="STUDIO SECTION PHOTOGRAPH"
-                  value={modelDraft}
-                  onChange={setModelDraft}
-                  onUploadFile={handleUploadImage}
-                  cloudinaryConfigured={cloudinaryConfigured}
-                  previewAspect="aspect-[4/4]"
-                />
+                <div className="border border-black/15 bg-[#fafafa] p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-2">
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#595959]">
+                      STUDIO / BIOGRAPHY VISUAL
+                    </span>
+                    <h3 className="text-[16px] font-normal text-black">
+                      Studio Documentary Video
+                    </h3>
+                    <p className="text-[13px] leading-[1.6] text-[#404040]">
+                      The Biography / Studio section displays the embedded documentary
+                      video player rather than a static photograph.
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
+                    ACTIVE ON PUBLIC SITE · FLOOR 00
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-black/15">
@@ -2187,7 +2248,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   onClick={() => {
                     setHeroDrafts(liveHeroImages);
                     setPracticeDraft(livePracticeImage);
-                    setModelDraft(liveModelImage);
                   }}
                   className="border border-black/25 px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:border-black cursor-pointer"
                 >
@@ -2925,7 +2985,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         onChange={(e) =>
                           setWorkDraft((d) => ({ ...d, context: e.target.value }))
                         }
-                        placeholder="ZET GALLERY · 2026"
+                        placeholder="SINTRA STUDIO · 2026"
                         className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
                       />
                     </div>
@@ -3223,7 +3283,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         }}
                         placeholder={
                           workLang === 'en'
-                            ? 'Optional note (defaults to lead description if left blank)'
+                            ? 'Optional note about material, form, or context'
                             : workDraft.steps[idx]?.text
                               ? `EN: ${workDraft.steps[idx].text}`
                               : ''

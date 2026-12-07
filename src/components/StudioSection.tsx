@@ -564,7 +564,7 @@ export function StudioSection() {
         {/* 4-Column Factual Milestones with Numeric Count-Up */}
         <div className="mt-14 grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
           {localizedStats.map((stat, idx) => (
-            <div key={stat.value} className="border-t border-white/20 pt-4">
+            <div key={`${stat.value}-${idx}`} className="border-t border-white/20 pt-4">
               <div className="flex items-baseline">
                 <span className="text-[38px] sm:text-[46px] leading-none font-normal tracking-[-0.025em] text-white tabular-nums">
                   <CountUpStat value={stat.value} delay={idx * 0.08} />

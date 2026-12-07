@@ -73,73 +73,108 @@ export function JournalDetailPage({
         </div>
 
         {/* 2-Column Editorial Reading Layout: Left Meta Credit / Right Essay Body */}
-        <div className="mt-14 lg:mt-16 pt-8 border-t border-black/20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-          {/* Left Sticky Metadata Column */}
-          <div className="lg:col-span-4 space-y-8">
-            <div>
-              <RevealLine>
-                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  {loc.creditLabel}
-                </span>
-              </RevealLine>
-              <RevealLine delay={0.05} className="mt-2">
-                <span className="block font-mono text-[11px] tracking-[0.12em] uppercase text-black leading-relaxed">
-                  {loc.creditValue}
-                </span>
-              </RevealLine>
-            </div>
+        {(loc.creditValue.trim() ||
+          loc.secondaryValue.trim() ||
+          loc.introParagraphs.some((p) => p.trim()) ||
+          loc.largeHeading.trim() ||
+          loc.largeHeadingText.trim() ||
+          loc.subHeadingText.trim()) && (
+          <div className="mt-14 lg:mt-16 pt-8 border-t border-black/20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+            {/* Left Sticky Metadata Column */}
+            {(loc.creditValue.trim() || loc.secondaryValue.trim()) && (
+              <div className="lg:col-span-4 space-y-8">
+                {loc.creditValue.trim() && (
+                  <div>
+                    <RevealLine>
+                      <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                        {loc.creditLabel || 'CREDIT'}
+                      </span>
+                    </RevealLine>
+                    <RevealLine delay={0.05} className="mt-2">
+                      <span className="block font-mono text-[11px] tracking-[0.12em] uppercase text-black leading-relaxed">
+                        {loc.creditValue}
+                      </span>
+                    </RevealLine>
+                  </div>
+                )}
 
-            <div className="pt-6 border-t border-black/15">
-              <RevealLine>
-                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  {loc.secondaryLabel}
-                </span>
-              </RevealLine>
-              <RevealLine delay={0.05} className="mt-2">
-                <span className="block font-mono text-[11px] tracking-[0.12em] uppercase text-black leading-relaxed">
-                  {loc.secondaryValue}
-                </span>
-              </RevealLine>
+                {loc.secondaryValue.trim() && (
+                  <div
+                    className={
+                      loc.creditValue.trim() ? 'pt-6 border-t border-black/15' : ''
+                    }
+                  >
+                    <RevealLine>
+                      <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                        {loc.secondaryLabel || 'VENUE'}
+                      </span>
+                    </RevealLine>
+                    <RevealLine delay={0.05} className="mt-2">
+                      <span className="block font-mono text-[11px] tracking-[0.12em] uppercase text-black leading-relaxed">
+                        {loc.secondaryValue}
+                      </span>
+                    </RevealLine>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Right Editorial Article Body */}
+            <div
+              className={
+                loc.creditValue.trim() || loc.secondaryValue.trim()
+                  ? 'lg:col-start-6 lg:col-span-7 space-y-6'
+                  : 'lg:col-span-8 space-y-6'
+              }
+            >
+              {loc.introParagraphs
+                .filter((p) => p.trim().length > 0)
+                .map((paragraph, idx) => (
+                  <RevealBlock key={idx} delay={idx * 0.06}>
+                    <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
+                      {paragraph}
+                    </p>
+                  </RevealBlock>
+                ))}
+
+              {(loc.largeHeading.trim() || loc.largeHeadingText.trim()) && (
+                <div className="pt-6">
+                  {loc.largeHeading.trim() && (
+                    <RevealLine>
+                      <h2 className="text-[30px] sm:text-[40px] lg:text-[46px] leading-[1.08] font-normal tracking-[-0.025em] text-black">
+                        {loc.largeHeading}
+                      </h2>
+                    </RevealLine>
+                  )}
+                  {loc.largeHeadingText.trim() && (
+                    <RevealBlock delay={0.06} className={loc.largeHeading.trim() ? 'mt-5' : ''}>
+                      <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
+                        {loc.largeHeadingText}
+                      </p>
+                    </RevealBlock>
+                  )}
+                </div>
+              )}
+
+              {loc.subHeadingText.trim() && (
+                <div className="pt-4">
+                  {loc.subHeading.trim() && (
+                    <RevealLine>
+                      <h3 className="text-[22px] sm:text-[26px] leading-[1.2] font-normal tracking-[-0.02em] text-black">
+                        {loc.subHeading}
+                      </h3>
+                    </RevealLine>
+                  )}
+                  <RevealBlock delay={0.06} className={loc.subHeading.trim() ? 'mt-3.5' : ''}>
+                    <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
+                      {loc.subHeadingText}
+                    </p>
+                  </RevealBlock>
+                </div>
+              )}
             </div>
           </div>
-
-          {/* Right Editorial Article Body */}
-          <div className="lg:col-start-6 lg:col-span-7 space-y-6">
-            {loc.introParagraphs.map((paragraph, idx) => (
-              <RevealBlock key={idx} delay={idx * 0.06}>
-                <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
-                  {paragraph}
-                </p>
-              </RevealBlock>
-            ))}
-
-            <div className="pt-6">
-              <RevealLine>
-                <h2 className="text-[30px] sm:text-[40px] lg:text-[46px] leading-[1.08] font-normal tracking-[-0.025em] text-black">
-                  {loc.largeHeading}
-                </h2>
-              </RevealLine>
-              <RevealBlock delay={0.06} className="mt-5">
-                <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
-                  {loc.largeHeadingText}
-                </p>
-              </RevealBlock>
-            </div>
-
-            <div className="pt-4">
-              <RevealLine>
-                <h3 className="text-[22px] sm:text-[26px] leading-[1.2] font-normal tracking-[-0.02em] text-black">
-                  {loc.subHeading}
-                </h3>
-              </RevealLine>
-              <RevealBlock delay={0.06} className="mt-3.5">
-                <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
-                  {loc.subHeadingText}
-                </p>
-              </RevealBlock>
-            </div>
-          </div>
-        </div>
+        )}
 
         {/* Bottom Switcher Bar (Next entry / All entries) */}
         <div className="mt-20 lg:mt-24 pt-8 pb-12 border-t border-black/20 flex flex-wrap items-center justify-between gap-6">

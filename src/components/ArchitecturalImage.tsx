@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface ArchitecturalImageProps {
   src: string;
@@ -14,6 +14,10 @@ export function ArchitecturalImage({
   fallbackTitle,
 }: ArchitecturalImageProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   if (hasError) {
     return (

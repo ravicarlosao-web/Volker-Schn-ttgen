@@ -126,6 +126,9 @@ export default function App() {
   }, [syncStateFromUrl]);
 
   const exitAdminPage = useCallback(() => {
+    setSelectedProject(null);
+    setSelectedEntry(null);
+    setCatalogueCategory(null);
     setIsAdminRoute(false);
     if (isAdminPathname(window.location.pathname)) {
       window.history.pushState({}, '', '/');

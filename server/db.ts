@@ -446,8 +446,13 @@ export async function getPublicPortfolio(): Promise<{
     ];
     try {
       const parsed = JSON.parse(String(r.gallery_json)) as string[];
-      if (Array.isArray(parsed) && parsed.length >= 3) {
-        gallery = [parsed[0], parsed[1], parsed[2]];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const primaryImg = String(r.image);
+        gallery = [
+          parsed[0] || primaryImg,
+          parsed[1] || primaryImg,
+          parsed[2] || primaryImg,
+        ];
       }
     } catch {
       // fallback preserved
@@ -654,14 +659,60 @@ export async function categoryExists(id: string): Promise<boolean> {
   return res.rows.length > 0;
 }
 
-export async function removeCategory(id: string): Promise<boolean> {
+export async function removeCategory(id: string): Promise<{
+  deleted: boolean;
+  reassignedCount: number;
+  reassignedTo: string | null;
+  reason?: 'LAST_CATEGORY';
+}> {
   await initDatabase();
   const db = getDb();
+
+  const existing = await db.execute({
+    sql: 'SELECT id FROM portfolio_categories WHERE id = ? LIMIT 1',
+    args: [id],
+  });
+  if (existing.rows.length === 0) {
+    return { deleted: false, reassignedCount: 0, reassignedTo: null };
+  }
+
+  const totalRes = await db.execute(
+    'SELECT COUNT(*) AS count FROM portfolio_categories',
+  );
+  if (Number(totalRes.rows[0]?.count ?? 0) <= 1) {
+    return {
+      deleted: false,
+      reassignedCount: 0,
+      reassignedTo: null,
+      reason: 'LAST_CATEGORY',
+    };
+  }
+
+  const nextRes = await db.execute({
+    sql: 'SELECT id FROM portfolio_categories WHERE id != ? ORDER BY sort_order ASC, code ASC LIMIT 1',
+    args: [id],
+  });
+  const fallbackCategoryId =
+    nextRes.rows.length > 0 ? String(nextRes.rows[0].id) : null;
+
+  let reassignedCount = 0;
+  if (fallbackCategoryId) {
+    const updateRes = await db.execute({
+      sql: 'UPDATE projects SET portfolio_category = ? WHERE portfolio_category = ?',
+      args: [fallbackCategoryId, id],
+    });
+    reassignedCount = updateRes.rowsAffected;
+  }
+
   const res = await db.execute({
     sql: 'DELETE FROM portfolio_categories WHERE id = ?',
     args: [id],
   });
-  return res.rowsAffected > 0;
+  return {
+    deleted: res.rowsAffected > 0,
+    reassignedCount,
+    reassignedTo: reassignedCount > 0 ? fallbackCategoryId : null,
+  };
 }
 
 export async function projectExists(id: string): Promise<boolean> {
