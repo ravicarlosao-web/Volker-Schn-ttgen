@@ -8,13 +8,15 @@ import {
   useTransform,
 } from 'motion/react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { usePortfolioData } from '../context/PortfolioDataContext';
 import { STUDIO_STATS } from '../data/formtectureData';
+import { extractYouTubeVideoId, pickLocalizedText } from '../data/siteContent';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedStudioStats, UI_TRANSLATIONS } from '../i18n/translations';
 import { CountUpStat, RevealBlock, RevealLine } from './RevealText';
 
-const YOUTUBE_VIDEO_ID = 'aLr3nrqZ9jE';
-const YOUTUBE_START_SECONDS = 1667;
+const DEFAULT_YOUTUBE_VIDEO_ID = 'aLr3nrqZ9jE';
+const DEFAULT_YOUTUBE_START_SECONDS = 1667;
 
 interface YTPlayer {
   playVideo: () => void;
@@ -115,8 +117,44 @@ function sendYouTubeCommand(
 
 export function StudioSection() {
   const { language } = useLanguage();
+  const { siteContent, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].studio;
-  const localizedStats = getLocalizedStudioStats(STUDIO_STATS, language);
+
+  const subtitle =
+    pickLocalizedText(siteContent.biographySubtitle, language) ||
+    (staticCodePurged ? '' : t.subtitle);
+  const bioStatement =
+    pickLocalizedText(siteContent.biographyStatement, language) ||
+    (staticCodePurged ? '' : t.bio);
+  const caption =
+    pickLocalizedText(siteContent.biographyCaption, language) ||
+    (staticCodePurged ? '' : t.caption);
+
+  const localizedStats = useMemo(() => {
+    if (siteContent.biographyStats.length > 0) {
+      return siteContent.biographyStats.map((stat) => ({
+        value: stat.value,
+        unit: stat.unit,
+        label: pickLocalizedText(stat.label, language),
+      }));
+    }
+    if (staticCodePurged) return [];
+    return getLocalizedStudioStats(STUDIO_STATS, language);
+  }, [siteContent.biographyStats, staticCodePurged, language]);
+
+  const videoId = useMemo(() => {
+    if (siteContent.biographyVideoId.trim()) {
+      return extractYouTubeVideoId(siteContent.biographyVideoId);
+    }
+    return staticCodePurged ? '' : DEFAULT_YOUTUBE_VIDEO_ID;
+  }, [siteContent.biographyVideoId, staticCodePurged]);
+
+  const videoStartSeconds = useMemo(() => {
+    if (siteContent.biographyVideoId.trim()) {
+      return Math.max(0, Math.round(siteContent.biographyVideoStart || 0));
+    }
+    return staticCodePurged ? 0 : DEFAULT_YOUTUBE_START_SECONDS;
+  }, [siteContent.biographyVideoId, siteContent.biographyVideoStart, staticCodePurged]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -136,11 +174,12 @@ export function StudioSection() {
   const [openPercent, setOpenPercent] = useState(100);
 
   const embedSrc = useMemo(() => {
+    if (!videoId) return '';
     const origin =
       typeof window !== 'undefined' ? window.location.origin : '';
     const params = new URLSearchParams({
       enablejsapi: '1',
-      start: String(YOUTUBE_START_SECONDS),
+      start: String(videoStartSeconds),
       autoplay: '0',
       mute: '0',
       controls: '1',
@@ -152,8 +191,8 @@ export function StudioSection() {
     if (origin) {
       params.set('origin', origin);
     }
-    return `https://www.youtube.com/embed/${YOUTUBE_VIDEO_ID}?${params.toString()}`;
-  }, []);
+    return `https://www.youtube.com/embed/${videoId}?${params.toString()}`;
+  }, [videoId, videoStartSeconds]);
 
   // Full scroll arc across the stage:
   // 0.00 -> 0.28: shutters open (50% -> 16%) as section enters view
@@ -251,7 +290,7 @@ export function StudioSection() {
           shouldPlayRef.current = true;
           if (!hasStartedPlaybackRef.current) {
             hasStartedPlaybackRef.current = true;
-            execSeek(YOUTUBE_START_SECONDS);
+            execSeek(videoStartSeconds);
           }
 
           execMute(userMutedRef.current);
@@ -317,7 +356,7 @@ export function StudioSection() {
         // Ignore transient YT IFrame state errors during teardown
       }
     },
-    [opennessMV],
+    [opennessMV, videoStartSeconds],
   );
 
   // Sync initial scroll position on mount in case visitor refreshes inside #studio
@@ -363,6 +402,7 @@ export function StudioSection() {
 
   // Bind YouTube IFrame Player API directly to the mounted <iframe>
   useEffect(() => {
+    if (!embedSrc) return;
     let cancelled = false;
 
     void loadYouTubeIframeApi().then((YT) => {
@@ -433,7 +473,7 @@ export function StudioSection() {
         playerRef.current = null;
       }
     };
-  }, [applyVideoForOpenness, opennessMV]);
+  }, [applyVideoForOpenness, opennessMV, embedSrc]);
 
   // Pause automatically if browser tab is hidden, resume when visible if stage is open
   useEffect(() => {
@@ -547,62 +587,69 @@ export function StudioSection() {
               {t.title}
             </h2>
           </RevealLine>
-          <RevealLine delay={0.12}>
-            <p className="text-[14px] leading-[1.45] text-[#A3A3A3] max-w-[280px]">
-              {t.subtitle}
-            </p>
-          </RevealLine>
+          {subtitle && (
+            <RevealLine delay={0.12}>
+              <p className="text-[14px] leading-[1.45] text-[#A3A3A3] max-w-[280px]">
+                {subtitle}
+              </p>
+            </RevealLine>
+          )}
         </div>
 
         {/* Official Biography Statement */}
-        <RevealBlock delay={0.08}>
-          <p className="mt-10 lg:mt-12 text-[22px] sm:text-[28px] lg:text-[34px] leading-[1.24] tracking-[-0.02em] font-normal text-white max-w-[880px] text-balance">
-            {t.bio}
-          </p>
-        </RevealBlock>
+        {bioStatement && (
+          <RevealBlock delay={0.08}>
+            <p className="mt-10 lg:mt-12 text-[22px] sm:text-[28px] lg:text-[34px] leading-[1.24] tracking-[-0.02em] font-normal text-white max-w-[880px] text-balance">
+              {bioStatement}
+            </p>
+          </RevealBlock>
+        )}
 
         {/* 4-Column Factual Milestones with Numeric Count-Up */}
-        <div className="mt-14 grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
-          {localizedStats.map((stat, idx) => (
-            <div key={`${stat.value}-${idx}`} className="border-t border-white/20 pt-4">
-              <div className="flex items-baseline">
-                <span className="text-[38px] sm:text-[46px] leading-none font-normal tracking-[-0.025em] text-white tabular-nums">
-                  <CountUpStat value={stat.value} delay={idx * 0.08} />
-                </span>
-                {stat.unit && (
-                  <span className="ml-1.5 text-[15px] font-normal uppercase text-white">
-                    {stat.unit}
+        {localizedStats.length > 0 && (
+          <div className="mt-14 grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
+            {localizedStats.map((stat, idx) => (
+              <div key={`${stat.value}-${idx}`} className="border-t border-white/20 pt-4">
+                <div className="flex items-baseline">
+                  <span className="text-[38px] sm:text-[46px] leading-none font-normal tracking-[-0.025em] text-white tabular-nums">
+                    <CountUpStat value={stat.value} delay={idx * 0.08} />
                   </span>
-                )}
+                  {stat.unit && (
+                    <span className="ml-1.5 text-[15px] font-normal uppercase text-white">
+                      {stat.unit}
+                    </span>
+                  )}
+                </div>
+                <RevealLine delay={idx * 0.06} className="mt-4">
+                  <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3]">
+                    {stat.label}
+                  </p>
+                </RevealLine>
               </div>
-              <RevealLine delay={idx * 0.06} className="mt-4">
-                <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3]">
-                  {stat.label}
-                </p>
-              </RevealLine>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* Shutter Reveal Stage (Scroll Open -> Hold -> Scroll Close + Gradual Audio) */}
-        <div className="mt-12 lg:mt-14">
-          <div
-            ref={stageRef}
-            className="relative w-full aspect-[16/8.2] min-h-[300px] sm:min-h-[430px] bg-black border border-white/20 overflow-hidden select-none"
-          >
-            {/* Direct Embedded YouTube Player (starts at 1667s, volume tracks shutter aperture) */}
-            <div className="absolute inset-0 z-[1] px-[16%] bg-black">
-              <iframe
-                ref={iframeRef}
-                id="vs-studio-youtube-player"
-                src={embedSrc}
-                title="Volker Schnüttgen — Studio & Sculpture Documentary"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
-                className="w-full h-full border-0 block"
-              />
-            </div>
+        {embedSrc && (
+          <div className="mt-12 lg:mt-14">
+            <div
+              ref={stageRef}
+              className="relative w-full aspect-[16/8.2] min-h-[300px] sm:min-h-[430px] bg-black border border-white/20 overflow-hidden select-none"
+            >
+              {/* Direct Embedded YouTube Player */}
+              <div className="absolute inset-0 z-[1] px-[16%] bg-black">
+                <iframe
+                  ref={iframeRef}
+                  id="vs-studio-youtube-player"
+                  src={embedSrc}
+                  title="Volker Schnüttgen — Studio & Sculpture Documentary"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                  className="w-full h-full border-0 block"
+                />
+              </div>
 
             {/* Left Shutter Panel */}
             <motion.button
@@ -631,39 +678,40 @@ export function StudioSection() {
             </motion.button>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#A3A3A3]">
-              {t.caption}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="inline-flex items-center gap-2 border border-white/25 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-white hover:border-white transition-colors cursor-pointer tabular-nums"
-              >
-                {userMuted || browserBlockedAudio ? (
-                  <VolumeX className="w-3.5 h-3.5" strokeWidth={1.5} />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                )}
-                <span>
-                  {userMuted
-                    ? 'AUDIO OFF'
-                    : browserBlockedAudio
-                      ? `ACTIVATE AUDIO (${openPercent}%)`
-                      : `AUDIO ${openPercent}%`}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={toggleManualClosed}
-                className="border border-white/25 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3] hover:text-white hover:border-white transition-colors cursor-pointer"
-              >
-                {manualClosed ? t.openShuttersAria : t.closeShuttersAria}
-              </button>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#A3A3A3]">
+                {caption}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  className="inline-flex items-center gap-2 border border-white/25 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-white hover:border-white transition-colors cursor-pointer tabular-nums"
+                >
+                  {userMuted || browserBlockedAudio ? (
+                    <VolumeX className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  )}
+                  <span>
+                    {userMuted
+                      ? 'AUDIO OFF'
+                      : browserBlockedAudio
+                        ? `ACTIVATE AUDIO (${openPercent}%)`
+                        : `AUDIO ${openPercent}%`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleManualClosed}
+                  className="border border-white/25 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3] hover:text-white hover:border-white transition-colors cursor-pointer"
+                >
+                  {manualClosed ? t.openShuttersAria : t.closeShuttersAria}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </section>
   );

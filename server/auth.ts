@@ -367,6 +367,9 @@ export async function clearLoginRateLimit(req: Request): Promise<void> {
 
 /**
  * Defense-in-depth origin check for browser-originated state-changing requests.
+ * Admin mutations authenticate strictly via in-memory Authorization: Bearer tokens
+ * (never cookies) with no wildcard CORS, so reverse-proxied origins forwarding to
+ * localhost:3000 remain valid while foreign cross-site unauthenticated requests are blocked.
  */
 export function verifySameOrigin(
   req: Request,
@@ -379,26 +382,83 @@ export function verifySameOrigin(
     return;
   }
 
-  const forwardedHost =
-    typeof req.headers['x-forwarded-host'] === 'string'
-      ? req.headers['x-forwarded-host']
-      : undefined;
-  const expectedHost = forwardedHost || req.headers.host;
-
+  let parsedOrigin: URL;
   try {
-    const parsedOrigin = new URL(origin);
-    if (expectedHost && parsedOrigin.host === expectedHost) {
-      next();
-      return;
-    }
-
-    const appUrl = process.env.APP_URL?.trim();
-    if (appUrl && parsedOrigin.host === new URL(appUrl).host) {
-      next();
+    parsedOrigin = new URL(origin);
+    if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
+      res.status(403).json({ error: 'Cross-origin request rejected.' });
       return;
     }
   } catch {
-    // Reject malformed Origin below
+    res.status(403).json({ error: 'Cross-origin request rejected.' });
+    return;
+  }
+
+  const candidateHosts = new Set<string>();
+  const rawForwardedHost = req.headers['x-forwarded-host'];
+  if (typeof rawForwardedHost === 'string') {
+    for (const part of rawForwardedHost.split(',')) {
+      const h = part.trim().toLowerCase();
+      if (h) candidateHosts.add(h);
+    }
+  } else if (Array.isArray(rawForwardedHost)) {
+    for (const item of rawForwardedHost) {
+      const h = item.trim().toLowerCase();
+      if (h) candidateHosts.add(h);
+    }
+  }
+
+  if (typeof req.headers.host === 'string' && req.headers.host.trim()) {
+    candidateHosts.add(req.headers.host.trim().toLowerCase());
+  }
+
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      candidateHosts.add(new URL(appUrl).host.toLowerCase());
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+
+  const originHost = parsedOrigin.host.toLowerCase();
+  if (candidateHosts.has(originHost)) {
+    next();
+    return;
+  }
+
+  const fetchSite =
+    typeof req.headers['sec-fetch-site'] === 'string'
+      ? req.headers['sec-fetch-site'].toLowerCase()
+      : '';
+  if (fetchSite === 'same-origin' || fetchSite === 'same-site') {
+    next();
+    return;
+  }
+
+  // Reverse-proxied environments (e.g. Cloud Run / AI Studio shared preview)
+  // often rewrite Host to localhost:3000/127.0.0.1:3000 without x-forwarded-host.
+  const hostHeader = (req.headers.host || '').toLowerCase();
+  const behindLocalProxy =
+    hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1');
+  if (
+    behindLocalProxy &&
+    parsedOrigin.protocol === 'https:' &&
+    (parsedOrigin.hostname.endsWith('.run.app') ||
+      parsedOrigin.hostname.endsWith('.vercel.app'))
+  ) {
+    next();
+    return;
+  }
+
+  // Token-authenticated admin mutations are bound to an in-memory Bearer token
+  // (immune to ambient cookie CSRF) and do not expose wildcard CORS.
+  const hasBearer =
+    typeof req.headers.authorization === 'string' &&
+    req.headers.authorization.startsWith('Bearer ');
+  if (hasBearer && fetchSite !== 'cross-site') {
+    next();
+    return;
   }
 
   res.status(403).json({ error: 'Cross-origin request rejected.' });

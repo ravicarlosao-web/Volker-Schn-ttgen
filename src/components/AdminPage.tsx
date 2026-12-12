@@ -28,6 +28,13 @@ import type {
 } from '../data/formtectureData';
 import { DE_PROJECTS, PT_PROJECTS } from '../i18n/projectTranslations';
 import { UI_TRANSLATIONS } from '../i18n/translations';
+import {
+  createEmptySiteContent,
+  extractYouTubeVideoId,
+  type SiteContent,
+  type SiteDisciplineItem,
+  type SiteStatItem,
+} from '../data/siteContent';
 
 interface AdminPageProps {
   onExit: () => void;
@@ -65,10 +72,21 @@ interface AdminStorageCounts {
   journal: number;
 }
 
+interface StaticSeedSummary {
+  staticCodePurged: boolean;
+  categoriesStaticCount: number;
+  projectsStaticCount: number;
+  journalStaticCount: number;
+  siteSettingsStaticCount: number;
+  totalStaticRecords: number;
+}
+
 interface AdminStorageState {
   tursoCloud: boolean;
   persistenceEnabled: boolean;
   cloudinaryConfigured: boolean;
+  staticCodePurged: boolean;
+  staticSeedSummary: StaticSeedSummary;
   sync: AdminSyncStats;
   counts: AdminStorageCounts;
 }
@@ -208,7 +226,7 @@ function ImageField({
       {!cloudinaryConfigured && (
         <div className="border border-black/15 bg-[#fafafa] p-3 space-y-2">
           <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#595959]">
-            STUDIO ASSET OR LOCAL PATH (/assets/...)
+            STUDIO ASSET, LOCAL PATH (/assets/...), OR HTTPS URL
           </span>
           <select
             value={STUDIO_ASSET_PRESETS.some((p) => p.url === value) ? value : ''}
@@ -405,6 +423,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     categories,
     projects,
     journalEntries,
+    siteContent: liveSiteContent,
+    staticCodePurged,
     refreshPortfolio,
   } = usePortfolioData();
 
@@ -415,6 +435,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
     tursoCloud: false,
     persistenceEnabled: true,
     cloudinaryConfigured: false,
+    staticCodePurged: false,
+    staticSeedSummary: {
+      staticCodePurged: false,
+      categoriesStaticCount: 0,
+      projectsStaticCount: 0,
+      journalStaticCount: 0,
+      siteSettingsStaticCount: 0,
+      totalStaticRecords: 0,
+    },
     sync: {
       totalImages: 0,
       cloudinaryImages: 0,
@@ -424,7 +453,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       fullySynchronized: false,
     },
     counts: {
-      siteImages: 6,
+      siteImages: 0,
       categories: 0,
       projects: 0,
       journal: 0,
@@ -432,6 +461,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
   });
   const [migrating, setMigrating] = useState(false);
   const [lastMigrationSummary, setLastMigrationSummary] = useState<string | null>(
+    null,
+  );
+  const [syncingDatabase, setSyncingDatabase] = useState(false);
+  const [confirmSyncPurge, setConfirmSyncPurge] = useState(false);
+  const [lastDbSyncSummary, setLastDbSyncSummary] = useState<string | null>(
     null,
   );
   const [authLoading, setAuthLoading] = useState(true);
@@ -456,10 +490,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const workFormRef = useRef<HTMLFormElement | null>(null);
   const journalFormRef = useRef<HTMLFormElement | null>(null);
 
-  // Hero & Site images state
+  // Hero & Site images + SiteContent state
   const [heroDrafts, setHeroDrafts] = useState<string[]>(liveHeroImages);
   const [practiceDraft, setPracticeDraft] = useState(livePracticeImage);
   const [heroSaving, setHeroSaving] = useState(false);
+  const [siteContentDraft, setSiteContentDraft] = useState<SiteContent>(
+    () => liveSiteContent ?? createEmptySiteContent(),
+  );
+  const [siteContentLang, setSiteContentLang] = useState<ContentLang>('en');
+  const [siteContentSaving, setSiteContentSaving] = useState(false);
 
   // Category state
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -511,6 +550,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
   }, [livePracticeImage]);
 
   useEffect(() => {
+    setSiteContentDraft(liveSiteContent ?? createEmptySiteContent());
+  }, [liveSiteContent]);
+
+  useEffect(() => {
     if (
       !editingWorkId &&
       categories.length > 0 &&
@@ -525,6 +568,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
   useEffect(() => {
     setConfirmDeleteTarget(null);
+    setConfirmSyncPurge(false);
   }, [activeTab]);
 
   const loadAuthStatus = useCallback(async () => {
@@ -580,6 +624,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
           tursoCloud: Boolean(statusJson.tursoCloud),
           persistenceEnabled: canPersist,
           cloudinaryConfigured: Boolean(statusJson.cloudinaryConfigured),
+          staticCodePurged: Boolean(statusJson.staticCodePurged),
+          staticSeedSummary: statusJson.staticSeedSummary ?? prev.staticSeedSummary,
           sync: statusJson.sync ?? prev.sync,
           counts: statusJson.counts ?? prev.counts,
         }));
@@ -804,18 +850,14 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const handleSaveHero = async (e: React.FormEvent) => {
     e.preventDefault();
     const validHeroImages = heroDrafts.map((u) => u.trim()).filter(Boolean);
-    if (validHeroImages.length === 0) {
-      notify('err', 'Please upload at least one Hero slideshow image before saving.');
-      return;
-    }
     setHeroSaving(true);
     try {
       const res = await adminFetch('/api/admin/hero', {
         method: 'PUT',
         body: JSON.stringify({
-          heroImage: validHeroImages[0],
+          heroImage: validHeroImages[0] ?? '',
           heroImages: validHeroImages,
-          practiceImage: practiceDraft.trim() || undefined,
+          practiceImage: practiceDraft.trim(),
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -833,13 +875,58 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
+  const handleSaveSiteContent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = siteContentDraft.contactEmail.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      notify('err', 'Please provide a valid contact email address.');
+      return;
+    }
+
+    const rawVideo = siteContentDraft.biographyVideoId.trim();
+    const extractedVideo = rawVideo ? extractYouTubeVideoId(rawVideo) : '';
+    if (rawVideo && !extractedVideo) {
+      notify('err', 'Enter a valid 11-character YouTube video ID or YouTube URL.');
+      return;
+    }
+
+    setSiteContentSaving(true);
+    try {
+      const payload: SiteContent = {
+        ...siteContentDraft,
+        biographyVideoId: extractedVideo,
+        contactEmail: trimmedEmail,
+      };
+      const res = await adminFetch('/api/admin/site-content', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        notify('err', body.error || 'Unable to update studio texts & biography.');
+        return;
+      }
+      await refreshPortfolio();
+      await refreshAdminStatus();
+      notify('ok', 'Studio copy, disciplines, biography, and contact saved to database.');
+    } catch {
+      notify('err', 'Network error saving studio copy.');
+    } finally {
+      setSiteContentSaving(false);
+    }
+  };
+
   const startEditCategory = (cat: PortfolioCategoryItem) => {
     setConfirmDeleteTarget(null);
     setEditingCategoryId(cat.id);
     setCategoryLang('en');
 
-    const ptStatic = UI_TRANSLATIONS.pt.portfolio.categories[cat.id];
-    const deStatic = UI_TRANSLATIONS.de.portfolio.categories[cat.id];
+    const ptStatic = !staticCodePurged
+      ? UI_TRANSLATIONS.pt.portfolio.categories[cat.id]
+      : undefined;
+    const deStatic = !staticCodePurged
+      ? UI_TRANSLATIONS.de.portfolio.categories[cat.id]
+      : undefined;
     const translations: Partial<Record<ContentLocale, CategoryTranslation>> = {
       ...(cat.translations?.pt || ptStatic
         ? { pt: { ...(ptStatic || {}), ...(cat.translations?.pt || {}) } }
@@ -980,8 +1067,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setEditingWorkId(work.id);
     setWorkLang('en');
 
-    const ptStatic = PT_PROJECTS[work.id];
-    const deStatic = DE_PROJECTS[work.id];
+    const ptStatic = !staticCodePurged ? PT_PROJECTS[work.id] : undefined;
+    const deStatic = !staticCodePurged ? DE_PROJECTS[work.id] : undefined;
 
     const buildWorkLoc = (
       existing: ProjectTranslation | undefined,
@@ -1006,9 +1093,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
         lead: existing?.lead ?? staticSeed?.lead ?? '',
         steps: baseSteps
           ? [
-              { ...baseSteps[0] },
-              { ...baseSteps[1] },
-              { ...baseSteps[2] },
+              { label: baseSteps[0]?.label ?? 'Material', text: baseSteps[0]?.text ?? '' },
+              { label: baseSteps[1]?.label ?? 'Form', text: baseSteps[1]?.text ?? '' },
+              { label: baseSteps[2]?.label ?? 'Context', text: baseSteps[2]?.text ?? '' },
             ]
           : undefined,
       };
@@ -1025,9 +1112,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
       ...work,
       gallery: Array.isArray(work.gallery) ? [...work.gallery] : [],
       steps: [
-        { ...work.steps[0] },
-        { ...work.steps[1] },
-        { ...work.steps[2] },
+        { label: work.steps?.[0]?.label ?? 'Material', text: work.steps?.[0]?.text ?? '' },
+        { label: work.steps?.[1]?.label ?? 'Form', text: work.steps?.[1]?.text ?? '' },
+        { label: work.steps?.[2]?.label ?? 'Context', text: work.steps?.[2]?.text ?? '' },
       ],
       translations,
     });
@@ -1162,8 +1249,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setEditingJournalId(entry.id);
     setJournalLang('en');
 
-    const ptStatic = UI_TRANSLATIONS.pt.journal.entries[entry.id];
-    const deStatic = UI_TRANSLATIONS.de.journal.entries[entry.id];
+    const ptStatic = !staticCodePurged
+      ? UI_TRANSLATIONS.pt.journal.entries[entry.id]
+      : undefined;
+    const deStatic = !staticCodePurged
+      ? UI_TRANSLATIONS.de.journal.entries[entry.id]
+      : undefined;
 
     const buildJournalLoc = (
       existing: JournalTranslation | undefined,
@@ -1466,9 +1557,82 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
+  const handleSyncDatabasePurge = async () => {
+    if (!adminStorage.persistenceEnabled || syncingDatabase) return;
+    setSyncingDatabase(true);
+    try {
+      const res = await adminFetch('/api/admin/sync-database', {
+        method: 'POST',
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        purgedCount?: number;
+        categoriesDeleted?: number;
+        projectsDeleted?: number;
+        journalDeleted?: number;
+        settingsCleared?: number;
+        categoriesRemaining?: number;
+        projectsRemaining?: number;
+        journalRemaining?: number;
+        staticSeedSummary?: StaticSeedSummary;
+        sync?: AdminSyncStats;
+        counts?: AdminStorageCounts;
+        error?: string;
+      };
+
+      if (!res.ok || !body.ok) {
+        notify('err', body.error || 'Unable to synchronize database.');
+        return;
+      }
+
+      setConfirmSyncPurge(false);
+      setEditingCategoryId(null);
+      setEditingWorkId(null);
+      setEditingJournalId(null);
+      resetCategoryForm();
+      resetWorkForm();
+      resetJournalForm();
+
+      setAdminStorage((prev) => ({
+        ...prev,
+        staticCodePurged: true,
+        staticSeedSummary:
+          body.staticSeedSummary ?? {
+            staticCodePurged: true,
+            categoriesStaticCount: 0,
+            projectsStaticCount: 0,
+            journalStaticCount: 0,
+            siteSettingsStaticCount: 0,
+            totalStaticRecords: 0,
+          },
+        sync: body.sync ?? prev.sync,
+        counts: body.counts ?? prev.counts,
+      }));
+
+      const removed = body.purgedCount ?? 0;
+      const catsLeft = body.categoriesRemaining ?? 0;
+      const worksLeft = body.projectsRemaining ?? 0;
+      const journalLeft = body.journalRemaining ?? 0;
+      const summary =
+        removed > 0
+          ? `Synced with database: permanently deleted ${removed} untouched static code item(s) (${body.categoriesDeleted ?? 0} categories, ${body.projectsDeleted ?? 0} artworks, ${body.journalDeleted ?? 0} journal, ${body.settingsCleared ?? 0} settings). Preserved DB items: ${catsLeft} categories, ${worksLeft} artworks, ${journalLeft} journal entries.`
+          : `Database synchronized (DB-only mode active). Preserved items: ${catsLeft} categories, ${worksLeft} artworks, ${journalLeft} journal entries.`;
+      setLastDbSyncSummary(summary);
+      await refreshPortfolio();
+      await fetchAdminStatusAndEnquiries();
+      notify('ok', 'Database synchronized. Static code data permanently cleared.');
+    } catch {
+      notify('err', 'Network error synchronizing with database.');
+    } finally {
+      setSyncingDatabase(false);
+    }
+  };
+
   const tursoCloud = adminStorage.tursoCloud;
   const persistenceEnabled = adminStorage.persistenceEnabled;
   const cloudinaryConfigured = adminStorage.cloudinaryConfigured;
+  const staticSeedSummary = adminStorage.staticSeedSummary;
+  const isStaticPurged = staticCodePurged || adminStorage.staticCodePurged;
   const syncStats = adminStorage.sync;
   const canMigrate = tursoCloud && cloudinaryConfigured && !migrating;
   const unreadCount = enquiries.filter((e) => e.status === 'NEW').length;
@@ -1678,8 +1842,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
     {
       id: 'hero',
       code: '02',
-      label: 'SITE IMAGES',
-      meta: String(liveHeroImages.length + 1).padStart(2, '0'),
+      label: 'SITE & TEXTS',
+      meta: String(
+        liveHeroImages.filter(Boolean).length + (livePracticeImage ? 1 : 0),
+      ).padStart(2, '0'),
     },
     {
       id: 'categories',
@@ -1702,8 +1868,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     {
       id: 'sync',
       code: '06',
-      label: 'CLOUD SYNC',
-      meta: `${syncStats.syncedPercent}%`,
+      label: 'DB SYNC',
+      meta: isStaticPurged ? 'DB' : `${staticSeedSummary.totalStaticRecords} STATIC`,
     },
   ];
 
@@ -1807,13 +1973,14 @@ export function AdminPage({ onExit }: AdminPageProps) {
             <button
               type="button"
               onClick={() => {
+                setActiveTab('sync');
                 void refreshPortfolio();
                 void fetchEnquiries();
               }}
               className="inline-flex items-center justify-center gap-1.5 border border-black/25 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" strokeWidth={1.5} />
-              <span>SYNC</span>
+              <span>SYNC DB</span>
             </button>
             <button
               type="button"
@@ -1902,21 +2069,21 @@ export function AdminPage({ onExit }: AdminPageProps) {
             <div className="border border-black/25 bg-[#fafafa] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
               <div className="text-[13px] leading-[1.5] text-[#262626]">
                 <strong className="font-mono text-[10px] tracking-[0.12em] uppercase mr-2">
-                  CLOUD SETUP PENDING:
+                  STORAGE MODE:
                 </strong>
                 {!tursoCloud &&
                   (persistenceEnabled
-                    ? 'Using local SQLite (local-studio.db) until TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are configured. '
+                    ? 'Saving all edits to local SQLite (local-studio.db). Configure TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to sync with Turso Cloud. '
                     : 'Running on read-only seed data until TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are configured. ')}
                 {!cloudinaryConfigured &&
-                  'Image uploads and Cloud Migration remain disabled until CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET are configured.'}
+                  'Use direct HTTPS URLs or studio /assets paths for images, or configure CLOUDINARY_* for drag-and-drop uploads.'}
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('sync')}
                 className="border border-black/30 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer shrink-0"
               >
-                VIEW CLOUD SYNC
+                OPEN DB SYNC
               </button>
             </div>
           </div>
@@ -2118,15 +2285,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
           </section>
         )}
 
-        {/* ================= TAB 2: HERO & SITE IMAGES ================= */}
+        {/* ================= TAB 2: HERO, SITE IMAGES & EDITORIAL TEXTS ================= */}
         {activeTab === 'hero' && (
-          <section className="max-w-[920px] space-y-8">
+          <section className="max-w-[960px] space-y-10">
             <div className="pb-5 border-b border-black/20">
               <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                LANDING OPENING &amp; EDITORIAL VISUALS
+                LANDING OPENING, STUDIO TEXTS &amp; BIOGRAPHY (DATABASE)
               </span>
               <h2 className="mt-1 text-[30px] font-normal tracking-[-0.02em]">
-                Hero &amp; Studio Images
+                Hero Images &amp; Site Content
               </h2>
             </div>
 
@@ -2156,50 +2323,54 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {heroDrafts.map((slideUrl, idx) => (
-                    <div
-                      key={`hero-slide-${idx}`}
-                      className="border border-black/15 p-4 bg-[#fafafa] space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/10">
-                        <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black font-medium">
-                          HERO SLIDE {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() =>
-                              setHeroDrafts((prev) => {
-                                if (idx === 0) return prev;
-                                const next = [...prev];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                return next;
-                              })
-                            }
-                            aria-label={`Move slide ${idx + 1} earlier`}
-                            className="p-1.5 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === heroDrafts.length - 1}
-                            onClick={() =>
-                              setHeroDrafts((prev) => {
-                                if (idx >= prev.length - 1) return prev;
-                                const next = [...prev];
-                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                return next;
-                              })
-                            }
-                            aria-label={`Move slide ${idx + 1} later`}
-                            className="p-1.5 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                          {heroDrafts.length > 1 && (
+                {heroDrafts.length === 0 ? (
+                  <div className="border border-dashed border-black/25 p-5 font-mono text-[11px] uppercase tracking-[0.08em] text-[#666666]">
+                    No Hero slides configured in database. Click ADD SLIDE to add photographs.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {heroDrafts.map((slideUrl, idx) => (
+                      <div
+                        key={`hero-slide-${idx}`}
+                        className="border border-black/15 p-4 bg-[#fafafa] space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/10">
+                          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black font-medium">
+                            HERO SLIDE {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setHeroDrafts((prev) => {
+                                  if (idx === 0) return prev;
+                                  const next = [...prev];
+                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  return next;
+                                })
+                              }
+                              aria-label={`Move slide ${idx + 1} earlier`}
+                              className="p-1.5 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === heroDrafts.length - 1}
+                              onClick={() =>
+                                setHeroDrafts((prev) => {
+                                  if (idx >= prev.length - 1) return prev;
+                                  const next = [...prev];
+                                  [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                  return next;
+                                })
+                              }
+                              aria-label={`Move slide ${idx + 1} later`}
+                              className="p-1.5 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
@@ -2210,26 +2381,27 @@ export function AdminPage({ onExit }: AdminPageProps) {
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
-                          )}
+                          </div>
                         </div>
+                        <ImageField
+                          label={`SLIDE ${String(idx + 1).padStart(2, '0')} IMAGE`}
+                          value={slideUrl}
+                          onChange={(val) =>
+                            setHeroDrafts((prev) => {
+                              const next = [...prev];
+                              next[idx] = val;
+                              return next;
+                            })
+                          }
+                          onUploadFile={handleUploadImage}
+                          cloudinaryConfigured={cloudinaryConfigured}
+                          previewAspect="aspect-[16/10]"
+                          allowClear
+                        />
                       </div>
-                      <ImageField
-                        label={`SLIDE ${String(idx + 1).padStart(2, '0')} IMAGE`}
-                        value={slideUrl}
-                        onChange={(val) =>
-                          setHeroDrafts((prev) => {
-                            const next = [...prev];
-                            next[idx] = val;
-                            return next;
-                          })
-                        }
-                        onUploadFile={handleUploadImage}
-                        cloudinaryConfigured={cloudinaryConfigured}
-                        previewAspect="aspect-[16/10]"
-                      />
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-black/15">
@@ -2240,22 +2412,23 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   onUploadFile={handleUploadImage}
                   cloudinaryConfigured={cloudinaryConfigured}
                   previewAspect="aspect-[4/4]"
+                  allowClear
                 />
                 <div className="border border-black/15 bg-[#fafafa] p-5 flex flex-col justify-between gap-4">
                   <div className="space-y-2">
                     <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#595959]">
-                      STUDIO / BIOGRAPHY VISUAL
+                      BIOGRAPHY / STUDIO VISUAL
                     </span>
                     <h3 className="text-[16px] font-normal text-black">
                       Studio Documentary Video
                     </h3>
                     <p className="text-[13px] leading-[1.6] text-[#404040]">
-                      The Biography / Studio section displays the embedded documentary
-                      video player rather than a static photograph.
+                      Configure the Biography YouTube documentary video ID and timestamp in the
+                      Site Content section below.
                     </p>
                   </div>
                   <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-                    ACTIVE ON PUBLIC SITE · FLOOR 00
+                    ACTIVE ON PUBLIC SITE · BIOGRAPHY SECTION
                   </span>
                 </div>
               </div>
@@ -2269,7 +2442,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   }}
                   className="border border-black/25 px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:border-black cursor-pointer"
                 >
-                  REVERT TO SAVED
+                  REVERT IMAGES
                 </button>
                 <button
                   type="submit"
@@ -2279,6 +2452,589 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   <ImagePlus className="w-3.5 h-3.5" />
                   <span>
                     {heroSaving ? 'SAVING...' : 'UPDATE SITE IMAGES'}
+                  </span>
+                </button>
+              </div>
+            </form>
+
+            {/* Studio Texts, Disciplines, Biography & Contact (Database) */}
+            <form
+              onSubmit={handleSaveSiteContent}
+              className="space-y-8 border border-black/20 p-6 sm:p-8 bg-white"
+            >
+              <div className="pb-4 border-b border-black/15 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                    HERO COPY, PRACTICE DISCIPLINES, BIOGRAPHY &amp; CONTACT
+                  </span>
+                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.02em]">
+                    Studio Editorial Content (Database)
+                  </h3>
+                </div>
+              </div>
+
+              <LanguageTabs
+                value={siteContentLang}
+                onChange={setSiteContentLang}
+                hasPt={Boolean(
+                  siteContentDraft.heroRole.pt.trim() ||
+                    siteContentDraft.biographyStatement.pt.trim() ||
+                    siteContentDraft.practiceSubtitle.pt.trim(),
+                )}
+                hasDe={Boolean(
+                  siteContentDraft.heroRole.de.trim() ||
+                    siteContentDraft.biographyStatement.de.trim() ||
+                    siteContentDraft.practiceSubtitle.de.trim(),
+                )}
+              />
+
+              {/* Hero Header Texts */}
+              <div className="space-y-4 pt-2 border-t border-black/10">
+                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#595959]">
+                  01 · HERO HEADER ({siteContentLang.toUpperCase()})
+                </span>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      WORDMARK (ALL LANGUAGES)
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.heroWordmark}
+                      onChange={(e) =>
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          heroWordmark: e.target.value,
+                        }))
+                      }
+                      placeholder="VOLKER SCHNÜTTGEN"
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      ARTIST ROLE ({siteContentLang.toUpperCase()})
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.heroRole[siteContentLang]}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          heroRole: { ...s.heroRole, [siteContentLang]: val },
+                        }));
+                      }}
+                      placeholder="SCULPTOR · NEW MEDIA ARTIST"
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      ORIGIN / STUDIO ({siteContentLang.toUpperCase()})
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.heroOrigin[siteContentLang]}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          heroOrigin: { ...s.heroOrigin, [siteContentLang]: val },
+                        }));
+                      }}
+                      placeholder="ATTENDORN, 1961 / SINTRA, PORTUGAL"
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Practice Section */}
+              <div className="space-y-4 pt-5 border-t border-black/15">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#595959]">
+                      02 · PRACTICE &amp; DISCIPLINES ({siteContentLang.toUpperCase()})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSiteContentDraft((s) => {
+                        const nextCode = `M.${String(
+                          s.practiceDisciplines.length + 1,
+                        ).padStart(2, '0')}`;
+                        const nextItem: SiteDisciplineItem = {
+                          id: `discipline-${Date.now().toString(36)}`,
+                          code: nextCode,
+                          title: { en: '', pt: '', de: '' },
+                          description: { en: '', pt: '', de: '' },
+                          tags: { en: [], pt: [], de: [] },
+                        };
+                        return {
+                          ...s,
+                          practiceDisciplines: [...s.practiceDisciplines, nextItem],
+                        };
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 border border-black px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>ADD DISCIPLINE</span>
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                    PRACTICE SUBTITLE ({siteContentLang.toUpperCase()})
+                  </label>
+                  <input
+                    type="text"
+                    value={siteContentDraft.practiceSubtitle[siteContentLang]}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSiteContentDraft((s) => ({
+                        ...s,
+                        practiceSubtitle: {
+                          ...s.practiceSubtitle,
+                          [siteContentLang]: val,
+                        },
+                      }));
+                    }}
+                    className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                  />
+                </div>
+
+                {siteContentDraft.practiceDisciplines.length === 0 ? (
+                  <div className="border border-dashed border-black/20 p-4 font-mono text-[11px] uppercase tracking-[0.08em] text-[#666666]">
+                    No Practice disciplines saved in database.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {siteContentDraft.practiceDisciplines.map((disc, idx) => (
+                      <div
+                        key={disc.id || `disc-${idx}`}
+                        className="border border-black/15 bg-[#fafafa] p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/10">
+                          <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-black">
+                            DISCIPLINE {String(idx + 1).padStart(2, '0')} · {disc.code || 'M'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSiteContentDraft((s) => ({
+                                ...s,
+                                practiceDisciplines: s.practiceDisciplines.filter(
+                                  (_, i) => i !== idx,
+                                ),
+                              }))
+                            }
+                            className="inline-flex items-center gap-1 font-mono text-[9px] tracking-[0.1em] uppercase text-red-700 hover:underline cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>REMOVE</span>
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                          <div>
+                            <label className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                              CODE
+                            </label>
+                            <input
+                              type="text"
+                              value={disc.code}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSiteContentDraft((s) => ({
+                                  ...s,
+                                  practiceDisciplines: s.practiceDisciplines.map(
+                                    (item, i) => (i === idx ? { ...item, code: val } : item),
+                                  ),
+                                }));
+                              }}
+                              className="w-full bg-white border-b border-black/25 focus:border-black px-2 py-1.5 text-[13px] focus:outline-none"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                              TITLE ({siteContentLang.toUpperCase()})
+                            </label>
+                            <input
+                              type="text"
+                              value={disc.title[siteContentLang]}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSiteContentDraft((s) => ({
+                                  ...s,
+                                  practiceDisciplines: s.practiceDisciplines.map(
+                                    (item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            title: {
+                                              ...item.title,
+                                              [siteContentLang]: val,
+                                            },
+                                          }
+                                        : item,
+                                  ),
+                                }));
+                              }}
+                              className="w-full bg-white border-b border-black/25 focus:border-black px-2 py-1.5 text-[13px] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                            DESCRIPTION ({siteContentLang.toUpperCase()})
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={disc.description[siteContentLang]}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSiteContentDraft((s) => ({
+                                ...s,
+                                practiceDisciplines: s.practiceDisciplines.map(
+                                  (item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          description: {
+                                            ...item.description,
+                                            [siteContentLang]: val,
+                                          },
+                                        }
+                                      : item,
+                                ),
+                              }));
+                            }}
+                            className="w-full bg-white border-b border-black/25 focus:border-black px-2 py-1.5 text-[13px] focus:outline-none resize-y"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                            TAGS ({siteContentLang.toUpperCase()} — COMMA SEPARATED)
+                          </label>
+                          <input
+                            type="text"
+                            value={(disc.tags[siteContentLang] ?? []).join(', ')}
+                            onChange={(e) => {
+                              const parsed = e.target.value
+                                .split(',')
+                                .map((t) => t.trim())
+                                .filter(Boolean);
+                              setSiteContentDraft((s) => ({
+                                ...s,
+                                practiceDisciplines: s.practiceDisciplines.map(
+                                  (item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          tags: {
+                                            ...item.tags,
+                                            [siteContentLang]: parsed,
+                                          },
+                                        }
+                                      : item,
+                                ),
+                              }));
+                            }}
+                            placeholder="OAK WOOD, STONE, ARCHAIC FORM"
+                            className="w-full bg-white border-b border-black/25 focus:border-black px-2 py-1.5 text-[12px] font-mono uppercase focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Biography Section */}
+              <div className="space-y-4 pt-5 border-t border-black/15">
+                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#595959]">
+                  03 · BIOGRAPHY &amp; DOCUMENTARY VIDEO ({siteContentLang.toUpperCase()})
+                </span>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      BIOGRAPHY SUBTITLE ({siteContentLang.toUpperCase()})
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.biographySubtitle[siteContentLang]}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          biographySubtitle: {
+                            ...s.biographySubtitle,
+                            [siteContentLang]: val,
+                          },
+                        }));
+                      }}
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      YOUTUBE VIDEO URL OR ID
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.biographyVideoId}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const extracted = extractYouTubeVideoId(raw);
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          biographyVideoId: extracted || raw,
+                        }));
+                      }}
+                      placeholder="aLr3nrqZ9jE or https://youtu.be/..."
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] font-mono focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      VIDEO START (SECONDS)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={86400}
+                      value={siteContentDraft.biographyVideoStart}
+                      onChange={(e) =>
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          biographyVideoStart: Math.max(
+                            0,
+                            Number.parseInt(e.target.value || '0', 10) || 0,
+                          ),
+                        }))
+                      }
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] font-mono focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                    BIOGRAPHY STATEMENT ({siteContentLang.toUpperCase()})
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={siteContentDraft.biographyStatement[siteContentLang]}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSiteContentDraft((s) => ({
+                        ...s,
+                        biographyStatement: {
+                          ...s.biographyStatement,
+                          [siteContentLang]: val,
+                        },
+                      }));
+                    }}
+                    className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                    VIDEO CAPTION ({siteContentLang.toUpperCase()})
+                  </label>
+                  <input
+                    type="text"
+                    value={siteContentDraft.biographyCaption[siteContentLang]}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSiteContentDraft((s) => ({
+                        ...s,
+                        biographyCaption: {
+                          ...s.biographyCaption,
+                          [siteContentLang]: val,
+                        },
+                      }));
+                    }}
+                    className="w-full border-b border-black/25 focus:border-black py-2 text-[13px] font-mono uppercase focus:outline-none"
+                  />
+                </div>
+
+                {/* Biography Stats */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
+                      MILESTONE STATS ({siteContentDraft.biographyStats.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSiteContentDraft((s) => {
+                          const nextStat: SiteStatItem = {
+                            value: '2026',
+                            label: { en: '', pt: '', de: '' },
+                          };
+                          return {
+                            ...s,
+                            biographyStats: [...s.biographyStats, nextStat],
+                          };
+                        })
+                      }
+                      className="inline-flex items-center gap-1 border border-black px-2.5 py-1 font-mono text-[9px] tracking-[0.12em] uppercase hover:bg-black hover:text-white cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>ADD STAT</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {siteContentDraft.biographyStats.map((stat, idx) => (
+                      <div
+                        key={`bio-stat-${idx}`}
+                        className="border border-black/15 bg-[#fafafa] p-3.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                            STAT {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSiteContentDraft((s) => ({
+                                ...s,
+                                biographyStats: s.biographyStats.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="font-mono text-[9px] uppercase text-red-700 hover:underline cursor-pointer"
+                          >
+                            REMOVE
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={stat.value}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSiteContentDraft((s) => ({
+                                ...s,
+                                biographyStats: s.biographyStats.map((item, i) =>
+                                  i === idx ? { ...item, value: val } : item,
+                                ),
+                              }));
+                            }}
+                            placeholder="1961"
+                            className="bg-white border-b border-black/25 focus:border-black px-2 py-1 text-[13px] font-mono focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={stat.label[siteContentLang]}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSiteContentDraft((s) => ({
+                                ...s,
+                                biographyStats: s.biographyStats.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        label: {
+                                          ...item.label,
+                                          [siteContentLang]: val,
+                                        },
+                                      }
+                                    : item,
+                                ),
+                              }));
+                            }}
+                            placeholder={`Label (${siteContentLang.toUpperCase()})`}
+                            className="col-span-2 bg-white border-b border-black/25 focus:border-black px-2 py-1 text-[12px] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Contact Info */}
+              <div className="space-y-4 pt-5 border-t border-black/15">
+                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#595959]">
+                  04 · CONTACT FOOTER DETAILS
+                </span>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      DIRECT STUDIO EMAIL
+                    </label>
+                    <input
+                      type="email"
+                      value={siteContentDraft.contactEmail}
+                      onChange={(e) =>
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          contactEmail: e.target.value,
+                        }))
+                      }
+                      placeholder="mail@volker-schnuettgen.com"
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      STUDIO LABEL
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.contactStudioName}
+                      onChange={(e) =>
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          contactStudioName: e.target.value,
+                        }))
+                      }
+                      placeholder="[STUDIO]"
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
+                      STUDIO LOCATION
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContentDraft.contactStudioLocation}
+                      onChange={(e) =>
+                        setSiteContentDraft((s) => ({
+                          ...s,
+                          contactStudioLocation: e.target.value,
+                        }))
+                      }
+                      placeholder="Sintra, Portugal"
+                      className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-black/15">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSiteContentDraft(liveSiteContent ?? createEmptySiteContent())
+                  }
+                  className="border border-black/25 px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:border-black cursor-pointer"
+                >
+                  REVERT TEXTS
+                </button>
+                <button
+                  type="submit"
+                  disabled={siteContentSaving}
+                  className="inline-flex items-center gap-3 border border-black bg-black text-white px-6 py-3 font-mono text-[10px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>
+                    {siteContentSaving ? 'SAVING TO DATABASE...' : 'SAVE SITE CONTENT'}
                   </span>
                 </button>
               </div>
@@ -2358,7 +3114,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           <span
                             className={`border px-1.5 py-0.5 ${
                               hasCategoryLocale(cat, 'pt') ||
-                              Boolean(UI_TRANSLATIONS.pt.portfolio.categories[cat.id])
+                              (!staticCodePurged &&
+                                Boolean(UI_TRANSLATIONS.pt.portfolio.categories[cat.id]))
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -2368,7 +3125,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           <span
                             className={`border px-1.5 py-0.5 ${
                               hasCategoryLocale(cat, 'de') ||
-                              Boolean(UI_TRANSLATIONS.de.portfolio.categories[cat.id])
+                              (!staticCodePurged &&
+                                Boolean(UI_TRANSLATIONS.de.portfolio.categories[cat.id]))
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -2793,7 +3551,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasWorkLocale(work, 'pt') || Boolean(PT_PROJECTS[work.id])
+                              hasWorkLocale(work, 'pt') ||
+                              (!staticCodePurged && Boolean(PT_PROJECTS[work.id]))
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -2802,7 +3561,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasWorkLocale(work, 'de') || Boolean(DE_PROJECTS[work.id])
+                              hasWorkLocale(work, 'de') ||
+                              (!staticCodePurged && Boolean(DE_PROJECTS[work.id]))
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -3557,7 +4317,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           <span
                             className={`border px-1.5 py-0.5 ${
                               hasJournalLocale(entry, 'pt') ||
-                              Boolean(UI_TRANSLATIONS.pt.journal.entries[entry.id])
+                              (!staticCodePurged &&
+                                Boolean(UI_TRANSLATIONS.pt.journal.entries[entry.id]))
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -3567,7 +4328,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           <span
                             className={`border px-1.5 py-0.5 ${
                               hasJournalLocale(entry, 'de') ||
-                              Boolean(UI_TRANSLATIONS.de.journal.entries[entry.id])
+                              (!staticCodePurged &&
+                                Boolean(UI_TRANSLATIONS.de.journal.entries[entry.id]))
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -4423,16 +5185,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
           </section>
         )}
 
-        {/* ================= TAB 6: CLOUD SYNC & MIGRATION ================= */}
+        {/* ================= TAB 6: DATABASE SYNC & CLOUD MIGRATION ================= */}
         {activeTab === 'sync' && (
           <section className="space-y-8">
             <div className="pb-5 border-b border-black/20 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  TURSO CLOUD + CLOUDINARY SYNCHRONIZATION
+                  DATABASE SYNCHRONIZATION &amp; STATIC CODE PURGE
                 </span>
                 <h2 className="mt-1 text-[30px] font-normal tracking-[-0.02em]">
-                  Cloud Sync &amp; Migration
+                  Database Sync &amp; Storage
                 </h2>
               </div>
 
@@ -4444,6 +5206,129 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
                 <span>REFRESH STATUS</span>
               </button>
+            </div>
+
+            {/* Primary Database Sync & Static Code Purge Card (Local SQLite + Turso Cloud) */}
+            <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                    BANCO DE DADOS · DADOS ESTÁTICOS DO CÓDIGO
+                  </span>
+                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
+                    Sincronizar com o Banco de Dados
+                  </h3>
+                  <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Elimina permanentemente todos os registos estáticos iniciais que vieram do
+                    código (textos padrão, categorias, obras e entradas de jornal não editadas) e
+                    desativa qualquer fallback estático no código. Itens criados ou editados por si
+                    permanecem 100% guardados no banco de dados.
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 ${
+                    isStaticPurged
+                      ? 'bg-black text-white border-black'
+                      : 'bg-[#fafafa] text-black border-black/30'
+                  }`}
+                >
+                  {isStaticPurged
+                    ? 'DB-ONLY · STATIC PURGED'
+                    : `${staticSeedSummary.totalStaticRecords} UNTOUCHED STATIC ITEM(S)`}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-black/15">
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    STATIC CATEGORIES
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {staticSeedSummary.categoriesStaticCount}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    STATIC ARTWORKS
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {staticSeedSummary.projectsStaticCount}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    STATIC JOURNAL
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {staticSeedSummary.journalStaticCount}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    STATIC SITE SETTINGS
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {staticSeedSummary.siteSettingsStaticCount}
+                  </span>
+                </div>
+              </div>
+
+              {lastDbSyncSummary && (
+                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
+                  {lastDbSyncSummary}
+                </p>
+              )}
+
+              {!persistenceEnabled ? (
+                <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
+                  DATABASE WRITE DISABLED: Configure local SQLite or Turso credentials to sync.
+                </div>
+              ) : confirmSyncPurge ? (
+                <div className="border border-black bg-[#fafafa] p-4 space-y-4">
+                  <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-black">
+                    Confirmar limpeza: todos os {staticSeedSummary.totalStaticRecords} item(ns)
+                    estático(s) do código serão eliminados da base de dados ({tursoCloud ? 'Turso Cloud' : 'Local SQLite'}).
+                    Obras, categorias, textos e jornal editados/criados no Admin serão preservados.
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      disabled={syncingDatabase}
+                      onClick={() => void handleSyncDatabasePurge()}
+                      className="inline-flex items-center gap-2 border border-red-700 bg-red-700 text-white px-5 py-3 font-mono text-[10px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>
+                        {syncingDatabase
+                          ? 'SYNCHRONIZING & PURGING...'
+                          : 'CONFIRMAR: SINCRONIZAR E ELIMINAR DADOS ESTÁTICOS'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncingDatabase}
+                      onClick={() => setConfirmSyncPurge(false)}
+                      className="border border-black/30 bg-white text-black px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase hover:border-black cursor-pointer disabled:opacity-50"
+                    >
+                      CANCELAR
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={syncingDatabase}
+                  onClick={() => setConfirmSyncPurge(true)}
+                  className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Database className="w-4 h-4" strokeWidth={1.5} />
+                  <span>
+                    {isStaticPurged
+                      ? 'RE-SINCRONIZAR COM O BANCO DE DADOS (MODO 100% DB ATIVO)'
+                      : 'SINCRONIZAR COM O BANCO DE DADOS (ELIMINAR DADOS DO CÓDIGO)'}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Prerequisites Status Cards */}
@@ -4461,13 +5346,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         : 'bg-[#fafafa] text-[#595959] border-black/25'
                     }`}
                   >
-                    {tursoCloud ? 'CONNECTED' : 'NOT CONNECTED'}
+                    {tursoCloud ? 'CONNECTED' : 'LOCAL SQLITE'}
                   </span>
                 </div>
                 <p className="text-[13px] leading-[1.6] text-[#404040]">
                   {tursoCloud
                     ? 'Turso libSQL Cloud connection active. All settings, categories, artworks, journal entries, and enquiries persist remotely.'
-                    : 'Requires TURSO_DATABASE_URL and TURSO_AUTH_TOKEN configured in environment variables.'}
+                    : 'Currently persisting to local-studio.db. Add TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to sync remotely.'}
                 </p>
               </div>
 
@@ -4484,28 +5369,28 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         : 'bg-[#fafafa] text-[#595959] border-black/25'
                     }`}
                   >
-                    {cloudinaryConfigured ? 'CONNECTED' : 'NOT CONNECTED'}
+                    {cloudinaryConfigured ? 'CONNECTED' : 'URL / LOCAL PATHS'}
                   </span>
                 </div>
                 <p className="text-[13px] leading-[1.6] text-[#404040]">
                   {cloudinaryConfigured
                     ? 'Cloudinary signed upload and migration pipeline ready. All studio photographs are hosted on Cloudinary CDN.'
-                    : 'Requires CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET configured in environment variables.'}
+                    : 'Using direct HTTPS image URLs or studio /assets paths. Configure CLOUDINARY_* variables to enable direct file uploads.'}
                 </p>
               </div>
             </div>
 
-            {/* Sync Telemetry & Progress */}
+            {/* Sync Telemetry & Cloud Migration */}
             <div className="border border-black/20 p-6 sm:p-8 bg-white space-y-6">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    DATABASE &amp; MEDIA PARITY
+                    CLOUDINARY MEDIA MIGRATION
                   </span>
                   <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em]">
                     {syncStats.fullySynchronized
                       ? '100% Synchronized with Turso & Cloudinary'
-                      : `${syncStats.syncedPercent}% Synchronized`}
+                      : `${syncStats.syncedPercent}% Media Migrated to Cloudinary`}
                   </h3>
                 </div>
                 <span className="font-mono text-[11px] tracking-[0.12em] uppercase tabular-nums text-black">
@@ -4523,7 +5408,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2 border-t border-black/10">
                 <div>
                   <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    REMAINING LOCAL
+                    REMAINING NON-CDN
                   </span>
                   <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
                     {syncStats.remainingLocalAssets}
@@ -4557,7 +5442,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               {!tursoCloud || !cloudinaryConfigured ? (
                 <div className="border border-black/20 bg-[#fafafa] px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-[#404040]">
-                  MIGRATION LOCKED: CONNECT BOTH TURSO CLOUD AND CLOUDINARY ENVIRONMENT VARIABLES TO ENABLE ONE-CLICK CLOUD MIGRATION.
+                  CLOUDINARY MIGRATION OPTIONAL: Requires both TURSO CLOUD and CLOUDINARY environment variables. Database edits &amp; static data sync above work immediately with Local SQLite or Turso.
                 </div>
               ) : syncStats.fullySynchronized ? (
                 <div className="border border-black bg-black text-white px-4 py-3.5 font-mono text-[11px] tracking-[0.08em] uppercase flex items-center gap-2.5">

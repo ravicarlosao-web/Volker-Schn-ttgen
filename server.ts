@@ -28,6 +28,7 @@ import {
   DatabaseNotConfiguredError,
   getAdminCredentialHash,
   getPublicPortfolio,
+  getStaticSeedSummary,
   initDatabase,
   insertEnquiry,
   isPersistenceEnabled,
@@ -36,6 +37,7 @@ import {
   journalEntryExists,
   listEnquiries,
   projectExists,
+  purgeStaticCodeAndSync,
   removeCategory,
   removeEnquiry,
   removeJournalEntry,
@@ -46,6 +48,7 @@ import {
   syncAllToDatabase,
   updateEnquiryStatus,
   updateHeroImagesSetting,
+  updateSiteContentSetting,
   updateSiteImageSetting,
 } from './server/db.ts';
 import {
@@ -69,6 +72,7 @@ import {
   sanitizeCategoryTranslations,
   sanitizeJournalTranslations,
   sanitizeProjectTranslations,
+  sanitizeSiteContent,
   slugifyLower,
 } from './server/validators.ts';
 
@@ -463,15 +467,23 @@ async function loadBuiltInAssetBuffer(
 
 app.get('/api/admin/status', requireAdmin, async (_req, res) => {
   try {
-    const portfolio = await getPublicPortfolio();
-    const enquiries = isPersistenceEnabled() ? await listEnquiries() : [];
+    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
+      getPublicPortfolio(),
+      getStaticSeedSummary(),
+      isPersistenceEnabled() ? listEnquiries() : Promise.resolve([]),
+    ]);
+    const siteImagesCount =
+      portfolio.heroImages.filter(Boolean).length +
+      (portfolio.practiceImage ? 1 : 0);
     res.json({
       tursoCloud: isTursoCloudConfigured(),
       persistenceEnabled: isPersistenceEnabled(),
       cloudinaryConfigured: isCloudinaryConfigured(),
+      staticCodePurged: portfolio.staticCodePurged,
+      staticSeedSummary,
       sync: computeCloudSyncStats(portfolio),
       counts: {
-        siteImages: portfolio.heroImages.length + 1,
+        siteImages: siteImagesCount,
         categories: portfolio.categories.length,
         projects: portfolio.projects.length,
         journal: portfolio.journalEntries.length,
@@ -481,6 +493,54 @@ app.get('/api/admin/status', requireAdmin, async (_req, res) => {
     });
   } catch (err) {
     handleRouteError(res, err, 'Unable to load admin status.');
+  }
+});
+
+// Synchronize with Database & permanently purge untouched static code data
+app.post('/api/admin/sync-database', requireAdmin, async (_req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  try {
+    const result = await purgeStaticCodeAndSync();
+    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
+      getPublicPortfolio(),
+      getStaticSeedSummary(),
+      listEnquiries(),
+    ]);
+    const siteImagesCount =
+      portfolio.heroImages.filter(Boolean).length +
+      (portfolio.practiceImage ? 1 : 0);
+
+    const purgedCount =
+      result.purged.categories +
+      result.purged.projects +
+      result.purged.journal +
+      result.purged.siteSettings;
+
+    res.json({
+      ok: true,
+      ...result,
+      purgedCount,
+      categoriesDeleted: result.purged.categories,
+      projectsDeleted: result.purged.projects,
+      journalDeleted: result.purged.journal,
+      settingsCleared: result.purged.siteSettings,
+      categoriesRemaining: result.remaining.categories,
+      projectsRemaining: result.remaining.projects,
+      journalRemaining: result.remaining.journal,
+      staticSeedSummary,
+      sync: computeCloudSyncStats(portfolio),
+      counts: {
+        siteImages: siteImagesCount,
+        categories: portfolio.categories.length,
+        projects: portfolio.projects.length,
+        journal: portfolio.journalEntries.length,
+        enquiriesNew: enquiries.filter((e) => e.status === 'NEW').length,
+        enquiriesTotal: enquiries.length,
+      },
+      portfolio,
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to synchronize database.');
   }
 });
 
@@ -537,6 +597,7 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
       heroImages: migratedHeroImages,
       practiceImage: resolveMigrated(current.practiceImage),
       modelImage: resolveMigrated(current.modelImage),
+      siteContent: current.siteContent,
       categories: current.categories.map((cat) => ({
         ...cat,
         image: resolveMigrated(cat.image),
@@ -565,7 +626,9 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
       imagesUploaded,
       sync,
       counts: {
-        siteImages: verified.heroImages.length + 1,
+        siteImages:
+          verified.heroImages.filter(Boolean).length +
+          (verified.practiceImage ? 1 : 0),
         categories: verified.categories.length,
         projects: verified.projects.length,
         journal: verified.journalEntries.length,
@@ -615,27 +678,32 @@ app.post('/api/admin/upload/verify', requireAdmin, (req, res) => {
 app.put('/api/admin/hero', requireAdmin, async (req, res) => {
   if (!ensureDatabaseAvailable(res)) return;
   try {
-    const rawHeroImages = Array.isArray(req.body?.heroImages)
+    const hasHeroArray = Array.isArray(req.body?.heroImages);
+    const rawHeroImages = hasHeroArray
       ? (req.body.heroImages as unknown[])
           .map((u) => cleanString(u, 1200))
           .filter(Boolean)
           .slice(0, 8)
       : [];
     const fallbackHeroImage = cleanString(req.body?.heroImage, 1200);
-    const heroImages =
-      rawHeroImages.length > 0
-        ? rawHeroImages
-        : fallbackHeroImage
-          ? [fallbackHeroImage]
-          : [];
+    const heroImages = hasHeroArray
+      ? rawHeroImages
+      : fallbackHeroImage
+        ? [fallbackHeroImage]
+        : [];
 
+    const hasPracticeField = req.body?.practiceImage !== undefined;
     const practiceImage = cleanString(req.body?.practiceImage, 1200);
+    const hasModelField = req.body?.modelImage !== undefined;
     const modelImage = cleanString(req.body?.modelImage, 1200);
 
-    if (
-      heroImages.length === 0 ||
-      heroImages.some((img) => !isSafeAssetUrl(img))
-    ) {
+    if (!hasHeroArray && heroImages.length === 0) {
+      res
+        .status(400)
+        .json({ error: 'Please provide valid Hero slideshow image URLs.' });
+      return;
+    }
+    if (heroImages.some((img) => !isSafeAssetUrl(img))) {
       res
         .status(400)
         .json({ error: 'Please provide valid Hero slideshow image URLs.' });
@@ -655,21 +723,36 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
     }
 
     await updateHeroImagesSetting(heroImages);
-    if (practiceImage) {
+    if (hasPracticeField) {
       await updateSiteImageSetting('practice_image', practiceImage);
     }
-    if (modelImage) {
+    if (hasModelField) {
       await updateSiteImageSetting('model_image', modelImage);
     }
     res.json({
       ok: true,
-      heroImage: heroImages[0],
+      heroImage: heroImages[0] || '',
       heroImages,
-      ...(practiceImage ? { practiceImage } : {}),
-      ...(modelImage ? { modelImage } : {}),
+      ...(hasPracticeField ? { practiceImage } : {}),
+      ...(hasModelField ? { modelImage } : {}),
     });
   } catch (err) {
     handleRouteError(res, err, 'Unable to update Hero images.');
+  }
+});
+
+app.put('/api/admin/site-content', requireAdmin, async (req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  try {
+    const { content, invalidEmail } = sanitizeSiteContent(req.body);
+    if (invalidEmail) {
+      res.status(400).json({ error: 'Please provide a valid contact email address.' });
+      return;
+    }
+    await updateSiteContentSetting(content);
+    res.json({ ok: true, siteContent: content });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to update site content.');
   }
 });
 

@@ -170,7 +170,7 @@ export function SeoHead({
   selectedEntry,
 }: SeoHeadProps) {
   const { language } = useLanguage();
-  const { heroImage, categories, projects } = usePortfolioData();
+  const { heroImage, categories, projects, staticCodePurged } = usePortfolioData();
 
   useEffect(() => {
     const origin = window.location.origin;
@@ -185,17 +185,17 @@ export function SeoHead({
       'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 
     const locProject = selectedProject
-      ? getLocalizedProject(selectedProject, language)
+      ? getLocalizedProject(selectedProject, language, staticCodePurged)
       : null;
     const locEntry = selectedEntry
-      ? getLocalizedJournalEntry(selectedEntry, language)
+      ? getLocalizedJournalEntry(selectedEntry, language, staticCodePurged)
       : null;
     const activeCatObj =
       catalogueCategory && catalogueCategory !== 'ALL'
         ? categories.find((c) => c.id === catalogueCategory)
         : null;
     const locCat = activeCatObj
-      ? getLocalizedCategory(activeCatObj, language)
+      ? getLocalizedCategory(activeCatObj, language, staticCodePurged)
       : null;
 
     const extraGraph: Array<Record<string, unknown>> = [];

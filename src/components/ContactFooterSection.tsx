@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown } from 'lucide-react';
+import { usePortfolioData } from '../context/PortfolioDataContext';
 import { ELEVATOR_FLOORS, type FloorItem } from '../data/formtectureData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { UI_TRANSLATIONS } from '../i18n/translations';
@@ -16,8 +17,19 @@ export function ContactFooterSection({
   onOpenPrivacy,
 }: ContactFooterSectionProps) {
   const { language } = useLanguage();
+  const { siteContent, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].contact;
   const tFloors = UI_TRANSLATIONS[language].sidebar.floors;
+
+  const contactEmail =
+    siteContent.contactEmail.trim() ||
+    (staticCodePurged ? '' : 'mail@volker-schnuettgen.com');
+  const studioName =
+    siteContent.contactStudioName.trim() ||
+    (staticCodePurged ? '' : '[STUDIO]');
+  const studioLocation =
+    siteContent.contactStudioLocation.trim() ||
+    (staticCodePurged ? '' : 'Sintra, Portugal');
 
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [name, setName] = useState('');
@@ -37,8 +49,9 @@ export function ContactFooterSection({
     t.form.scopeOptions[scopeIndex] ?? t.form.scopeOptions[0];
 
   const handleCopyEmail = () => {
+    if (!contactEmail) return;
     if (navigator.clipboard) {
-      navigator.clipboard.writeText('mail@volker-schnuettgen.com').catch(() => {});
+      navigator.clipboard.writeText(contactEmail).catch(() => {});
     }
     setCopiedEmail(true);
     setTimeout(() => setCopiedEmail(false), 2200);
@@ -323,54 +336,60 @@ export function ContactFooterSection({
             </RevealBlock>
           </div>
 
-          {/* Right Column: Stacked Top-Bordered Direct Contact / Representation / Studio */}
-          <div className="lg:col-start-9 lg:col-span-4 space-y-10">
-            {/* Block 1: Direct Contact */}
-            <div className="border-t border-black/20 pt-5">
-              <RevealLine>
-                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  {t.directContact}
-                </span>
-              </RevealLine>
+          {/* Right Column: Stacked Top-Bordered Direct Contact / Studio */}
+          {(contactEmail || studioName || studioLocation) && (
+            <div className="lg:col-start-9 lg:col-span-4 space-y-10">
+              {/* Block 1: Direct Contact */}
+              {contactEmail && (
+                <div className="border-t border-black/20 pt-5">
+                  <RevealLine>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                      {t.directContact}
+                    </span>
+                  </RevealLine>
 
-              <div className="mt-4 flex flex-col items-start gap-3.5">
-                <RevealLine delay={0.04}>
-                  <button
-                    type="button"
-                    onClick={handleCopyEmail}
-                    className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/30 font-mono text-[12px] tracking-[0.06em] uppercase text-black hover:border-black transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
-                  >
-                    <span>mail@volker-schnuettgen.com</span>
-                    {copiedEmail ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-black">
-                        <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
-                        {t.copiedLabel}
-                      </span>
-                    ) : (
-                      <ArrowUpRight className="w-3.5 h-3.5 text-[#666666] shrink-0" strokeWidth={1.25} />
-                    )}
-                  </button>
-                </RevealLine>
-              </div>
+                  <div className="mt-4 flex flex-col items-start gap-3.5">
+                    <RevealLine delay={0.04}>
+                      <button
+                        type="button"
+                        onClick={handleCopyEmail}
+                        className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/30 font-mono text-[12px] tracking-[0.06em] uppercase text-black hover:border-black transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+                      >
+                        <span>{contactEmail}</span>
+                        {copiedEmail ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-black">
+                            <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            {t.copiedLabel}
+                          </span>
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[#666666] shrink-0" strokeWidth={1.25} />
+                        )}
+                      </button>
+                    </RevealLine>
+                  </div>
+                </div>
+              )}
+
+              {/* Block 2: Studio */}
+              {(studioName || studioLocation) && (
+                <div className="border-t border-black/20 pt-5">
+                  <RevealLine delay={0.08}>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                      {t.studioLabel}
+                    </span>
+                  </RevealLine>
+
+                  <RevealBlock delay={0.12}>
+                    <address className="mt-4 not-italic text-[16px] leading-[1.7] text-black">
+                      {studioName}
+                      {studioName && studioLocation && <br />}
+                      {studioLocation}
+                    </address>
+                  </RevealBlock>
+                </div>
+              )}
             </div>
-
-            {/* Block 2: Studio */}
-            <div className="border-t border-black/20 pt-5">
-              <RevealLine delay={0.08}>
-                <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  {t.studioLabel}
-                </span>
-              </RevealLine>
-
-              <RevealBlock delay={0.12}>
-                <address className="mt-4 not-italic text-[16px] leading-[1.7] text-black">
-                  [STUDIO]
-                  <br />
-                  Sintra, Portugal
-                </address>
-              </RevealBlock>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* 6-Column Footer Directory */}

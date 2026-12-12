@@ -19,9 +19,9 @@ export function ProjectDetailPage({
   onOpenAllProjects,
 }: ProjectDetailPageProps) {
   const { language } = useLanguage();
-  const { projects } = usePortfolioData();
+  const { projects, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].projectDetail;
-  const localizedProject = getLocalizedProject(project, language);
+  const localizedProject = getLocalizedProject(project, language, staticCodePurged);
 
   const currentIdx = projects.findIndex((p) => p.id === project.id);
   const nextProject =

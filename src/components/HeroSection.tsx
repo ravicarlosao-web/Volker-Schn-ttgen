@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
+import { pickLocalizedText } from '../data/siteContent';
 import { useLanguage } from '../i18n/LanguageContext';
 import { UI_TRANSLATIONS } from '../i18n/translations';
 import { ArchitecturalImage } from './ArchitecturalImage';
@@ -15,13 +16,24 @@ const FADE_DURATION_S = 1.6;
 export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
   const { language } = useLanguage();
   const t = UI_TRANSLATIONS[language].hero;
-  const { heroImage, heroImages } = usePortfolioData();
+  const { heroImage, heroImages, siteContent, staticCodePurged } = usePortfolioData();
   const { scrollY } = useScroll();
 
   const slides = useMemo(() => {
     const valid = heroImages.filter((u) => Boolean(u && u.trim()));
-    return valid.length > 0 ? valid : [heroImage];
+    if (valid.length > 0) return valid;
+    return heroImage && heroImage.trim() ? [heroImage.trim()] : [];
   }, [heroImages, heroImage]);
+
+  const roleText =
+    pickLocalizedText(siteContent.heroRole, language) ||
+    (staticCodePurged ? '' : t.role);
+  const originText =
+    pickLocalizedText(siteContent.heroOrigin, language) ||
+    (staticCodePurged ? '' : t.origin);
+  const wordmarkText =
+    siteContent.heroWordmark.trim() ||
+    (staticCodePurged ? '' : 'VOLKER SCHNÜTTGEN');
 
   const [slideState, setSlideState] = useState<{ active: number; prev: number }>({
     active: 0,
@@ -87,8 +99,8 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
             >
               <ArchitecturalImage
                 src={src}
-                alt={`Volker Schnüttgen — sculptural and spatial study ${idx + 1}`}
-                fallbackTitle="VOLKER SCHNÜTTGEN — SINTRA"
+                alt={`${wordmarkText || 'Portfolio'} — study ${idx + 1}`}
+                fallbackTitle={wordmarkText || 'STUDIO'}
                 className="w-full h-full object-cover object-center"
               />
             </motion.div>
@@ -112,25 +124,29 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
         style={{ y: headerY, opacity: headerOpacity }}
         className="relative z-10 max-w-[1320px] mx-auto will-change-transform"
       >
-        {/* Top Eyebrow Bar (preserved original position) */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-8 lg:pb-10">
-          <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white">
-            {t.role}
-          </span>
-          <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white/80">
-            {t.origin}
-          </span>
-        </div>
+        {/* Top Eyebrow Bar */}
+        {(roleText || originText) && (
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-8 lg:pb-10">
+            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white">
+              {roleText}
+            </span>
+            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white/80">
+              {originText}
+            </span>
+          </div>
+        )}
 
         {/* Full-Width Display Wordmark (Hollow / Outline Only) */}
-        <h1
-          data-hero-wordmark
-          className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.7rem,6.9vw,6.75rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
-            hideWordmark ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          VOLKER SCHNÜTTGEN
-        </h1>
+        {wordmarkText && (
+          <h1
+            data-hero-wordmark
+            className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.7rem,6.9vw,6.75rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
+              hideWordmark ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
+            {wordmarkText}
+          </h1>
+        )}
       </motion.div>
     </section>
   );

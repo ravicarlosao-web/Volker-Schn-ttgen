@@ -22,16 +22,16 @@ export function PortfolioCataloguePage({
   onSelectProject,
 }: PortfolioCataloguePageProps) {
   const { language } = useLanguage();
-  const { categories, projects } = usePortfolioData();
+  const { categories, projects, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].portfolio;
 
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
   const filterTabs: Array<{ id: PortfolioCategoryId; label: string }> = [
-    { id: 'ALL', label: getCategoryFilterLabel('ALL', language) },
+    { id: 'ALL', label: getCategoryFilterLabel('ALL', language, undefined, undefined, staticCodePurged) },
     ...categories.map((cat) => ({
       id: cat.id,
-      label: getCategoryFilterLabel(cat.id, language, cat.title, cat),
+      label: getCategoryFilterLabel(cat.id, language, cat.title, cat, staticCodePurged),
     })),
   ];
 
@@ -39,7 +39,7 @@ export function PortfolioCataloguePage({
     activeCategory === 'ALL'
       ? projects
       : projects.filter((p) => p.portfolioCategory === activeCategory)
-  ).map((p) => getLocalizedProject(p, language));
+  ).map((p) => getLocalizedProject(p, language, staticCodePurged));
 
   const leadWork = filteredWorks[0];
   const gridWorks = filteredWorks.slice(1);
@@ -142,6 +142,7 @@ export function PortfolioCataloguePage({
                     language,
                     categoryMap.get(leadWork.portfolioCategory)?.title,
                     categoryMap.get(leadWork.portfolioCategory),
+                    staticCodePurged,
                   )}
                 </span>
               </div>
@@ -209,6 +210,7 @@ export function PortfolioCataloguePage({
                         language,
                         categoryMap.get(work.portfolioCategory)?.title,
                         categoryMap.get(work.portfolioCategory),
+                        staticCodePurged,
                       )}
                     </span>
                   </div>

@@ -6,19 +6,16 @@ import {
   useState,
 } from 'react';
 import {
-  HERO_IMAGE,
-  HERO_IMAGES,
-  JOURNAL_ENTRIES,
-  MODEL_IMAGE,
-  PORTFOLIO_CATEGORIES,
-  PRACTICE_IMAGE,
-  PROJECTS,
   type JournalEntry,
   type PortfolioCategoryItem,
   type ProjectItem,
 } from '../data/formtectureData';
+import {
+  createEmptySiteContent,
+  type SiteContent,
+} from '../data/siteContent';
 
-interface PortfolioPayload {
+export interface PortfolioPayload {
   heroImage: string;
   heroImages: string[];
   practiceImage: string;
@@ -26,6 +23,8 @@ interface PortfolioPayload {
   categories: PortfolioCategoryItem[];
   projects: ProjectItem[];
   journalEntries: JournalEntry[];
+  siteContent: SiteContent;
+  staticCodePurged: boolean;
 }
 
 interface PortfolioDataContextValue extends PortfolioPayload {
@@ -33,19 +32,21 @@ interface PortfolioDataContextValue extends PortfolioPayload {
   refreshPortfolio: () => Promise<void>;
 }
 
-const DEFAULT_PAYLOAD: PortfolioPayload = {
-  heroImage: HERO_IMAGE,
-  heroImages: HERO_IMAGES,
-  practiceImage: PRACTICE_IMAGE,
-  modelImage: MODEL_IMAGE,
-  categories: PORTFOLIO_CATEGORIES,
-  projects: PROJECTS,
-  journalEntries: JOURNAL_ENTRIES,
+const EMPTY_PAYLOAD: PortfolioPayload = {
+  heroImage: '',
+  heroImages: [],
+  practiceImage: '',
+  modelImage: '',
+  categories: [],
+  projects: [],
+  journalEntries: [],
+  siteContent: createEmptySiteContent(),
+  staticCodePurged: false,
 };
 
 const PortfolioDataContext = createContext<PortfolioDataContextValue>({
-  ...DEFAULT_PAYLOAD,
-  loading: false,
+  ...EMPTY_PAYLOAD,
+  loading: true,
   refreshPortfolio: async () => {},
 });
 
@@ -54,8 +55,8 @@ export function PortfolioDataProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const [data, setData] = useState<PortfolioPayload>(DEFAULT_PAYLOAD);
-  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<PortfolioPayload>(EMPTY_PAYLOAD);
+  const [loading, setLoading] = useState(true);
 
   const refreshPortfolio = useCallback(async () => {
     setLoading(true);
@@ -69,33 +70,29 @@ export function PortfolioDataProvider({
           )
         : [];
       const fallbackSingleHero =
-        typeof json.heroImage === 'string' && json.heroImage
-          ? json.heroImage
-          : HERO_IMAGE;
-      const heroImages =
-        resolvedHeroImages.length > 0 ? resolvedHeroImages : [fallbackSingleHero];
+        typeof json.heroImage === 'string' ? json.heroImage.trim() : '';
+      const heroImage = resolvedHeroImages[0] ?? fallbackSingleHero;
 
       setData({
-        heroImage: heroImages[0] || fallbackSingleHero,
-        heroImages,
+        heroImage,
+        heroImages: resolvedHeroImages,
         practiceImage:
-          typeof json.practiceImage === 'string' && json.practiceImage
-            ? json.practiceImage
-            : PRACTICE_IMAGE,
+          typeof json.practiceImage === 'string' ? json.practiceImage : '',
         modelImage:
-          typeof json.modelImage === 'string' && json.modelImage
-            ? json.modelImage
-            : MODEL_IMAGE,
-        categories: Array.isArray(json.categories)
-          ? json.categories
-          : PORTFOLIO_CATEGORIES,
-        projects: Array.isArray(json.projects) ? json.projects : PROJECTS,
+          typeof json.modelImage === 'string' ? json.modelImage : '',
+        categories: Array.isArray(json.categories) ? json.categories : [],
+        projects: Array.isArray(json.projects) ? json.projects : [],
         journalEntries: Array.isArray(json.journalEntries)
           ? json.journalEntries
-          : JOURNAL_ENTRIES,
+          : [],
+        siteContent:
+          json.siteContent && typeof json.siteContent === 'object'
+            ? json.siteContent
+            : createEmptySiteContent(),
+        staticCodePurged: Boolean(json.staticCodePurged),
       });
     } catch {
-      // Retain default data cleanly if API is temporarily unavailable
+      // Keep current DB state cleanly if API is temporarily unavailable
     } finally {
       setLoading(false);
     }

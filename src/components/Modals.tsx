@@ -97,7 +97,7 @@ export function JournalArchiveModal({
   onSelectEntry,
 }: JournalArchiveModalProps) {
   const { language } = useLanguage();
-  const { journalEntries } = usePortfolioData();
+  const { journalEntries, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
   const tJournal = UI_TRANSLATIONS[language].journal;
 
@@ -152,7 +152,7 @@ export function JournalArchiveModal({
 
       <div className="divide-y divide-black/15">
         {filtered.map((entry) => {
-          const loc = getLocalizedJournalEntry(entry, language);
+          const loc = getLocalizedJournalEntry(entry, language, staticCodePurged);
           return (
             <button
               key={entry.id}
@@ -194,7 +194,14 @@ interface StartProjectModalProps {
 
 export function StartProjectModal({ onClose }: StartProjectModalProps) {
   const { language } = useLanguage();
+  const { siteContent, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
+  const studioLoc =
+    siteContent.contactStudioLocation.trim() ||
+    (staticCodePurged ? '' : 'SINTRA, PORTUGAL');
+  const studioEmail =
+    siteContent.contactEmail.trim() ||
+    (staticCodePurged ? '' : 'mail@volker-schnuettgen.com');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -272,7 +279,9 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
             <h3 className="text-[32px] font-normal tracking-[-0.02em]">
               {t.enquiryTitle}
             </h3>
-            <p className="mt-2 text-[14px] text-[#666666]">{t.enquiryMeta}</p>
+            <p className="mt-2 text-[14px] text-[#666666]">
+              {studioEmail ? `${studioEmail}${studioLoc ? ` · ${studioLoc}` : ''}` : t.enquiryMeta}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">

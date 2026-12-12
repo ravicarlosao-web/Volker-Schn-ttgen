@@ -1051,6 +1051,7 @@ const BASE_JOURNAL_BY_ID = new Map(JOURNAL_ENTRIES.map((j) => [j.id, j]));
 export function getLocalizedCategory(
   category: PortfolioCategoryItem,
   language: Language,
+  staticCodePurged = false,
 ): PortfolioCategoryItem {
   if (language === 'en') return category;
 
@@ -1058,8 +1059,12 @@ export function getLocalizedCategory(
     language === 'pt' || language === 'de'
       ? category.translations?.[language]
       : undefined;
-  const staticLoc = UI_TRANSLATIONS[language].portfolio.categories[category.id];
-  const base = BASE_CATEGORIES_BY_ID.get(category.id);
+  const staticLoc = staticCodePurged
+    ? undefined
+    : UI_TRANSLATIONS[language].portfolio.categories[category.id];
+  const base = staticCodePurged
+    ? undefined
+    : BASE_CATEGORIES_BY_ID.get(category.id);
 
   const pickField = (
     dbVal: string | undefined,
@@ -1097,7 +1102,12 @@ export function getCategoryFilterLabel(
   language: Language,
   fallbackTitle?: string,
   category?: PortfolioCategoryItem,
+  staticCodePurged = false,
 ): string {
+  if (categoryId === 'ALL') {
+    return UI_TRANSLATIONS[language].portfolio.filters.ALL;
+  }
+
   if (language !== 'en' && (language === 'pt' || language === 'de')) {
     const dbTitle = category?.translations?.[language]?.title;
     if (dbTitle && dbTitle.trim()) {
@@ -1105,7 +1115,11 @@ export function getCategoryFilterLabel(
     }
   }
 
-  if (categoryId !== 'ALL' && fallbackTitle) {
+  if (staticCodePurged) {
+    return (fallbackTitle || category?.title || categoryId).toUpperCase();
+  }
+
+  if (fallbackTitle) {
     const base = BASE_CATEGORIES_BY_ID.get(categoryId);
     if (base && fallbackTitle !== base.title) {
       return fallbackTitle.toUpperCase();
@@ -1132,6 +1146,7 @@ export function getLocalizedStudioStats(
 export function getLocalizedJournalEntry(
   entry: JournalEntry,
   language: Language,
+  staticCodePurged = false,
 ): JournalEntry {
   if (language === 'en') return entry;
 
@@ -1139,8 +1154,12 @@ export function getLocalizedJournalEntry(
     language === 'pt' || language === 'de'
       ? entry.translations?.[language]
       : undefined;
-  const staticLoc = UI_TRANSLATIONS[language].journal.entries[entry.id];
-  const base = BASE_JOURNAL_BY_ID.get(entry.id);
+  const staticLoc = staticCodePurged
+    ? undefined
+    : UI_TRANSLATIONS[language].journal.entries[entry.id];
+  const base = staticCodePurged
+    ? undefined
+    : BASE_JOURNAL_BY_ID.get(entry.id);
 
   if (!dbLoc && (!staticLoc || !base)) return entry;
 
@@ -1234,4 +1253,5 @@ export function getLocalizedJournalEntry(
     details: localizedDetails,
   };
 }
+
 

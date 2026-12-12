@@ -705,6 +705,7 @@ const BASE_PROJECTS_BY_ID = new Map(PROJECTS.map((p) => [p.id, p]));
 export function getLocalizedProject(
   project: ProjectItem,
   language: Language,
+  staticCodePurged = false,
 ): ProjectItem {
   if (language === 'en') return project;
 
@@ -714,8 +715,8 @@ export function getLocalizedProject(
       : undefined;
 
   const staticMap = language === 'pt' ? PT_PROJECTS : DE_PROJECTS;
-  const staticLoc = staticMap[project.id];
-  const base = BASE_PROJECTS_BY_ID.get(project.id);
+  const staticLoc = staticCodePurged ? undefined : staticMap[project.id];
+  const base = staticCodePurged ? undefined : BASE_PROJECTS_BY_ID.get(project.id);
 
   if (!dbLoc && (!staticLoc || !base)) {
     return project;
@@ -736,10 +737,11 @@ export function getLocalizedProject(
 
   const localizedSteps: [ProjectStep, ProjectStep, ProjectStep] = ([0, 1, 2] as const).map(
     (idx) => {
+      const currentStep = project.steps?.[idx] ?? { label: '', text: '' };
       const dbStep = dbLoc?.steps?.[idx];
       if (dbStep && dbStep.text && dbStep.text.trim()) {
         return {
-          label: dbStep.label?.trim() || project.steps[idx].label,
+          label: dbStep.label?.trim() || currentStep.label,
           text: dbStep.text,
         };
       }
@@ -748,12 +750,12 @@ export function getLocalizedProject(
       if (
         staticStep &&
         baseStep &&
-        project.steps[idx].label === baseStep.label &&
-        project.steps[idx].text === baseStep.text
+        currentStep.label === baseStep.label &&
+        currentStep.text === baseStep.text
       ) {
         return staticStep;
       }
-      return project.steps[idx];
+      return currentStep;
     },
   ) as [ProjectStep, ProjectStep, ProjectStep];
 
@@ -772,4 +774,5 @@ export function getLocalizedProject(
     steps: localizedSteps,
   };
 }
+
 

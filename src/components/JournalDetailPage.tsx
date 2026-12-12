@@ -18,9 +18,9 @@ export function JournalDetailPage({
   onOpenAllEntries,
 }: JournalDetailPageProps) {
   const { language } = useLanguage();
-  const { journalEntries } = usePortfolioData();
+  const { journalEntries, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].journal;
-  const loc = getLocalizedJournalEntry(entry, language);
+  const loc = getLocalizedJournalEntry(entry, language, staticCodePurged);
 
   const currentIdx = journalEntries.findIndex((item) => item.id === entry.id);
   const nextEntry =

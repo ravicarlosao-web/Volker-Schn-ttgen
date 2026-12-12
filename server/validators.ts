@@ -1,3 +1,11 @@
+import {
+  extractYouTubeVideoId,
+  type LocalizedTags,
+  type LocalizedText,
+  type SiteContent,
+  type SiteDisciplineItem,
+  type SiteStatItem,
+} from '../src/data/siteContent.ts';
 import { isCloudinaryConfigured, isTrustedCloudinaryUrl } from './cloudinary.ts';
 
 export function cleanString(
@@ -52,6 +60,26 @@ export function isBuiltInAssetPath(trimmed: string): boolean {
   );
 }
 
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === 'localhost' ||
+    lower === '0.0.0.0' ||
+    lower === '::1' ||
+    lower === '[::1]' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^127\./.test(lower)) return true;
+  if (/^10\./.test(lower)) return true;
+  if (/^192\.168\./.test(lower)) return true;
+  if (/^169\.254\./.test(lower)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(lower)) return true;
+  return false;
+}
+
 export function isSafeAssetUrl(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
@@ -70,12 +98,21 @@ export function isSafeAssetUrl(value: unknown): boolean {
     return true;
   }
 
-  // External image URLs must belong to our configured Cloudinary cloud name
-  if (isCloudinaryConfigured()) {
-    return isTrustedCloudinaryUrl(trimmed);
+  if (isCloudinaryConfigured() && isTrustedCloudinaryUrl(trimmed)) {
+    return true;
   }
 
-  return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (!parsed.hostname || isPrivateOrLoopbackHost(parsed.hostname)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function slugifyLower(input: string): string {
@@ -318,5 +355,124 @@ export function sanitizeJournalTranslations(raw: unknown) {
   }
 
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeLocalizedText(
+  raw: unknown,
+  maxLength = 300,
+  allowNewlines = false,
+): LocalizedText {
+  if (!isPlainRecord(raw)) {
+    return { en: '', pt: '', de: '' };
+  }
+  return {
+    en: cleanString(raw.en, maxLength, allowNewlines),
+    pt: cleanString(raw.pt, maxLength, allowNewlines),
+    de: cleanString(raw.de, maxLength, allowNewlines),
+  };
+}
+
+function sanitizeLocalizedTags(raw: unknown): LocalizedTags {
+  if (!isPlainRecord(raw)) {
+    return { en: [], pt: [], de: [] };
+  }
+  const cleanArr = (val: unknown): string[] =>
+    Array.isArray(val)
+      ? val
+          .map((item) => cleanString(item, 60))
+          .filter(Boolean)
+          .slice(0, 12)
+      : [];
+  return {
+    en: cleanArr(raw.en),
+    pt: cleanArr(raw.pt),
+    de: cleanArr(raw.de),
+  };
+}
+
+export function sanitizeSiteContent(raw: unknown): {
+  content: SiteContent;
+  invalidEmail: boolean;
+} {
+  const src = isPlainRecord(raw) ? raw : {};
+
+  const heroWordmark = cleanString(src.heroWordmark, 120);
+  const heroRole = sanitizeLocalizedText(src.heroRole, 180);
+  const heroOrigin = sanitizeLocalizedText(src.heroOrigin, 180);
+  const practiceSubtitle = sanitizeLocalizedText(src.practiceSubtitle, 400, true);
+
+  const practiceDisciplines: SiteDisciplineItem[] = Array.isArray(src.practiceDisciplines)
+    ? src.practiceDisciplines
+        .filter((item) => isPlainRecord(item))
+        .slice(0, 12)
+        .map((item, idx) => {
+          const rec = item as Record<string, unknown>;
+          const rawId = cleanString(rec.id, 48);
+          const code = cleanString(rec.code, 16) || `M.0${idx + 1}`;
+          const title = sanitizeLocalizedText(rec.title, 140);
+          const id =
+            slugifyLower(rawId || title.en || code) || `discipline-${idx + 1}`;
+          return {
+            id,
+            code,
+            title,
+            description: sanitizeLocalizedText(rec.description, 1500, true),
+            tags: sanitizeLocalizedTags(rec.tags),
+          };
+        })
+        .filter((d) => Boolean(d.title.en || d.title.pt || d.title.de))
+    : [];
+
+  const biographySubtitle = sanitizeLocalizedText(src.biographySubtitle, 240);
+  const biographyStatement = sanitizeLocalizedText(src.biographyStatement, 3000, true);
+  const rawVideoId = cleanString(src.biographyVideoId, 300);
+  const biographyVideoId = rawVideoId ? extractYouTubeVideoId(rawVideoId) : '';
+  const startRaw = Number(src.biographyVideoStart);
+  const biographyVideoStart =
+    Number.isFinite(startRaw) && startRaw >= 0
+      ? Math.min(86400, Math.round(startRaw))
+      : 0;
+  const biographyCaption = sanitizeLocalizedText(src.biographyCaption, 240);
+
+  const biographyStats: SiteStatItem[] = Array.isArray(src.biographyStats)
+    ? src.biographyStats
+        .filter((item) => isPlainRecord(item))
+        .slice(0, 8)
+        .map((item) => {
+          const rec = item as Record<string, unknown>;
+          const unit = cleanString(rec.unit, 16);
+          return {
+            value: cleanString(rec.value, 32),
+            ...(unit ? { unit } : {}),
+            label: sanitizeLocalizedText(rec.label, 160),
+          };
+        })
+        .filter((s) => Boolean(s.value || s.label.en || s.label.pt || s.label.de))
+    : [];
+
+  const contactEmail = cleanString(src.contactEmail, 254);
+  const invalidEmail = Boolean(contactEmail && !isValidEmail(contactEmail));
+  const contactStudioName = cleanString(src.contactStudioName, 120);
+  const contactStudioLocation = cleanString(src.contactStudioLocation, 160);
+
+  return {
+    content: {
+      heroWordmark,
+      heroRole,
+      heroOrigin,
+      practiceSubtitle,
+      practiceDisciplines,
+      biographySubtitle,
+      biographyStatement,
+      biographyVideoId,
+      biographyVideoStart,
+      biographyCaption,
+      biographyStats,
+      contactEmail: invalidEmail ? '' : contactEmail,
+      contactStudioName,
+      contactStudioLocation,
+    },
+    invalidEmail,
+  };
 }
 

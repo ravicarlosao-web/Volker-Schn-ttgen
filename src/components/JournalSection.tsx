@@ -15,7 +15,7 @@ export function JournalSection({
   onOpenAllEntries,
 }: JournalSectionProps) {
   const { language } = useLanguage();
-  const { journalEntries } = usePortfolioData();
+  const { journalEntries, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].journal;
 
   const featuredOnly = journalEntries.filter((entry) => entry.featured);
@@ -56,10 +56,21 @@ export function JournalSection({
           </RevealLine>
         </div>
 
-        {/* 3 Real Exhibition & Publication Rows */}
+        {/* Exhibition & Publication Rows */}
         <div className="divide-y divide-black/15 border-b border-black/15">
-          {featuredEntries.map((entry, idx) => {
-            const loc = getLocalizedJournalEntry(entry, language);
+          {featuredEntries.length === 0 ? (
+            <div className="py-14 text-center">
+              <p className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#595959]">
+                {language === 'pt'
+                  ? 'Nenhuma entrada publicada no banco de dados.'
+                  : language === 'de'
+                    ? 'Derzeit keine Einträge in der Datenbank hinterlegt.'
+                    : 'No journal entries published in the database yet.'}
+              </p>
+            </div>
+          ) : (
+            featuredEntries.map((entry, idx) => {
+              const loc = getLocalizedJournalEntry(entry, language, staticCodePurged);
             return (
               <button
                 key={entry.id}
@@ -100,7 +111,8 @@ export function JournalSection({
                 </div>
               </button>
             );
-          })}
+            })
+          )}
         </div>
 
         {/* All Entries Button */}

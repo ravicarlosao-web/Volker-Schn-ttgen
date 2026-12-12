@@ -4,6 +4,7 @@ import type {
   PortfolioCategoryItem,
   ProjectItem,
 } from '../src/data/formtectureData.ts';
+import type { SiteContent } from '../src/data/siteContent.ts';
 import { normalizeAdminPath } from './validators.ts';
 
 export interface PublicPortfolioData {
@@ -11,6 +12,8 @@ export interface PublicPortfolioData {
   categories: PortfolioCategoryItem[];
   projects: ProjectItem[];
   journalEntries: JournalEntry[];
+  siteContent?: SiteContent;
+  staticCodePurged?: boolean;
 }
 
 function escapeXml(value: string): string {
@@ -63,14 +66,16 @@ export function resolveBaseUrl(req: Request): string {
 }
 
 export function resolveAbsoluteAssetUrl(baseUrl: string, assetPath: string): string {
-  if (/^https?:\/\//i.test(assetPath)) return assetPath;
-  if (assetPath.startsWith('/')) {
-    if (assetPath.startsWith('/src/assets/')) {
+  const trimmed = (assetPath || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('/src/assets/')) {
       return `${baseUrl}/assets/aistudio/image_f7f5a308.png`;
     }
-    return `${baseUrl}${assetPath}`;
+    return `${baseUrl}${trimmed}`;
   }
-  return `${baseUrl}/assets/aistudio/image_f7f5a308.png`;
+  return '';
 }
 
 export function buildRobotsTxt(baseUrl: string): string {
@@ -262,19 +267,20 @@ export function buildLlmsTxt(
     )
     .join('\n');
 
+  const contactEmail = portfolio.siteContent?.contactEmail?.trim() || 'mail@volker-schnuettgen.com';
+  const bioSummary =
+    portfolio.siteContent?.biographyStatement?.en?.trim() ||
+    'German sculptor and new media artist born in Attendorn, Germany (1961), living and working permanently in Sintra, Portugal since 1993.';
+
   return `# Volker Schnüttgen
 
-> German sculptor and new media artist born in Attendorn, Germany (1961), living and working permanently in Sintra, Portugal since 1993. Primary materials include territorial oak timber, stone, folded steel, spatial installations, choreography co-productions, engraving, and interactive media art.
+> ${bioSummary}
 
 ## Canonical Facts & Biography
 
-- **Full Name**: Volker Schnüttgen
-- **Born**: 1961, Attendorn, Germany
-- **Studio Location**: Sintra, Portugal (permanent since 1993)
-- **Education**: Studied sculpture and engraving at the University of the Arts Bremen (HfK Bremen, begun 1982); Master Degree in Media Art at the Faculty of Fine Arts, University of Porto (FBAUP, 2008)
-- **Academic Role**: Sculpture Professor at FBAUP (2010–2016)
-- **Awards & Fellowships**: Portuguese Ministry of Foreign Affairs grant (1992); Culture Award from the Council of Olpe (1999); Calouste Gulbenkian Foundation scholarship in Berlin (2004); Capital Berlin Cultural Fund (2010)
-- **Direct Contact**: mail@volker-schnuettgen.com
+- **Full Name**: ${portfolio.siteContent?.heroWordmark?.trim() || 'Volker Schnüttgen'}
+- **Studio Location**: ${portfolio.siteContent?.contactStudioLocation?.trim() || 'Sintra, Portugal'}
+- **Direct Contact**: ${contactEmail}
 
 ## Primary Archive & Endpoints
 
@@ -321,24 +327,33 @@ export function buildLlmsFullTxt(
     )
     .join('\n');
 
-  return `# Volker Schnüttgen — Complete Archive Dossier
+  const contactEmail = portfolio.siteContent?.contactEmail?.trim() || 'mail@volker-schnuettgen.com';
+  const studioLoc = portfolio.siteContent?.contactStudioLocation?.trim() || 'Sintra, Portugal';
+  const bioText =
+    portfolio.siteContent?.biographyStatement?.en?.trim() ||
+    'Born in Attendorn, Germany, in 1961, Volker Schnüttgen lives and works permanently in Sintra, Portugal.';
+  const disciplinesList = portfolio.siteContent?.practiceDisciplines ?? [];
+  const disciplinesText =
+    disciplinesList.length > 0
+      ? disciplinesList
+          .map((d, idx) => `${idx + 1}. **${d.title.en || d.code}**: ${d.description.en}`)
+          .join('\n')
+      : 'No disciplines currently published.';
 
-> Sculptor & New Media Artist · Attendorn, 1961 / Sintra, Portugal (since 1993).
+  return `# ${portfolio.siteContent?.heroWordmark?.trim() || 'Volker Schnüttgen'} — Complete Archive Dossier
+
+> ${portfolio.siteContent?.heroRole?.en?.trim() || 'Sculptor & New Media Artist'} · ${portfolio.siteContent?.heroOrigin?.en?.trim() || studioLoc}.
 
 ## Biography & Practice
 
-Born in Attendorn, Germany, in 1961, Volker Schnüttgen began studying sculpture and engraving at the Bremen University of Arts in 1982 and completed his Master Degree in Media Art at FBAUP in 2008. Recipient of a Portuguese Ministry of Foreign Affairs grant (1992), the Culture Award from the Council of Olpe (1999), a Calouste Gulbenkian Foundation scholarship in Berlin (2004), and support from the Capital Berlin Cultural Fund (2010), he was a Sculpture Professor at FBAUP from 2010 to 2016 and exhibits since 1986.
+${bioText}
 
 Disciplines:
-1. **Sculpture**: Works shaped primarily in oak timber and stone tied to territory, establishing signs rooted in archaic figuration and dolmen geometry.
-2. **Installation**: Spatial ensembles structuring rooms or landscapes, such as O Bosque (Trindade) (2019).
-3. **Performance & Collaboration**: Cross-disciplinary productions such as Habitat (2010) with dance collective LaborGras at Radialsystem V, Berlin.
-4. **Engraving**: Line precision, incision, and surface discipline rooted in Bremen (1982).
-5. **New Media**: Interactive spatial works informed by Berlin (2004) and FBAUP Media Art (2008).
+${disciplinesText}
 
 Contact:
-- Email: mail@volker-schnuettgen.com
-- Studio: Sintra, Portugal
+- Email: ${contactEmail}
+- Studio: ${studioLoc}
 
 ## Portfolio Categories
 

@@ -111,7 +111,7 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
 
 export function ProjectsSection({ onSelectCategory }: ProjectsSectionProps) {
   const { language } = useLanguage();
-  const { categories } = usePortfolioData();
+  const { categories, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].portfolio;
 
   return (
@@ -153,13 +153,25 @@ export function ProjectsSection({ onSelectCategory }: ProjectsSectionProps) {
 
         {/* Artist Category Rows scrolling beneath the sticky header */}
         <div className="relative z-0 divide-y divide-black/15 border-b border-black/15">
-          {categories.map((category) => (
-            <CategoryRow
-              key={category.id}
-              category={getLocalizedCategory(category, language)}
-              onSelectCategory={onSelectCategory}
-            />
-          ))}
+          {categories.length === 0 ? (
+            <div className="py-16 text-center">
+              <p className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#595959]">
+                {language === 'pt'
+                  ? 'Nenhuma categoria publicada no banco de dados.'
+                  : language === 'de'
+                    ? 'Derzeit keine Kategorien in der Datenbank hinterlegt.'
+                    : 'No portfolio categories published in the database yet.'}
+              </p>
+            </div>
+          ) : (
+            categories.map((category) => (
+              <CategoryRow
+                key={category.id}
+                category={getLocalizedCategory(category, language, staticCodePurged)}
+                onSelectCategory={onSelectCategory}
+              />
+            ))
+          )}
         </div>
 
         {/* All Works Button */}
