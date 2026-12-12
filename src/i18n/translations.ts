@@ -6,8 +6,8 @@ import {
   type PortfolioCategoryId,
   type PortfolioCategoryItem,
   type StudioStat,
-} from '../data/formtectureData';
-import type { Language } from './LanguageContext';
+} from '../data/formtectureData.ts';
+import type { Language } from './LanguageContext.tsx';
 
 export interface UIStrings {
   sidebar: {

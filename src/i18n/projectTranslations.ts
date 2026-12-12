@@ -2,8 +2,8 @@ import {
   PROJECTS,
   type ProjectItem,
   type ProjectStep,
-} from '../data/formtectureData';
-import type { Language } from './LanguageContext';
+} from '../data/formtectureData.ts';
+import type { Language } from './LanguageContext.tsx';
 
 export interface LocalizedProjectContent {
   title?: string;
