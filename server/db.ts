@@ -1,4 +1,4 @@
-import { createClient, type Client } from '@libsql/client';
+import { createClient as createWebClient, type Client } from '@libsql/client/web';
 import crypto from 'node:crypto';
 import {
   HERO_IMAGE,
@@ -87,6 +87,30 @@ export class DatabaseNotConfiguredError extends Error {
   }
 }
 
+async function ensureDbClient(): Promise<Client> {
+  if (!isPersistenceEnabled()) {
+    throw new DatabaseNotConfiguredError();
+  }
+  if (clientInstance) return clientInstance;
+
+  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+
+  if (tursoUrl && !tursoUrl.startsWith('file:')) {
+    clientInstance = createWebClient({
+      url: tursoUrl,
+      authToken: tursoToken || undefined,
+    });
+  } else {
+    const { createClient } = await import('@libsql/client');
+    clientInstance = createClient({
+      url: tursoUrl || 'file:local-studio.db',
+    });
+  }
+
+  return clientInstance;
+}
+
 export function getDb(): Client {
   if (!isPersistenceEnabled()) {
     throw new DatabaseNotConfiguredError();
@@ -96,22 +120,19 @@ export function getDb(): Client {
   const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
   const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
 
-  if (tursoUrl) {
-    clientInstance = createClient({
+  if (tursoUrl && !tursoUrl.startsWith('file:')) {
+    clientInstance = createWebClient({
       url: tursoUrl,
       authToken: tursoToken || undefined,
     });
-  } else {
-    clientInstance = createClient({
-      url: 'file:local-studio.db',
-    });
+    return clientInstance;
   }
 
-  return clientInstance;
+  throw new Error('Database client not initialized. Call initDatabase() first.');
 }
 
 async function runSchemaAndSeed(): Promise<void> {
-  const db = getDb();
+  const db = await ensureDbClient();
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS site_settings (
@@ -1008,6 +1029,371 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
       projectsStaticCount +
       journalStaticCount +
       siteSettingsStaticCount,
+  };
+}
+
+export interface DatabaseSyncResult {
+  staticCodePurged: true;
+  synced: {
+    categories: number;
+    projects: number;
+    journal: number;
+    siteSettings: number;
+  };
+  restoredFromEmpty: {
+    categories: number;
+    projects: number;
+    journal: number;
+    siteSettings: number;
+  };
+  totals: {
+    categories: number;
+    projects: number;
+    journal: number;
+  };
+}
+
+/**
+ * Sends, persists, and promotes all studio content (categories, artworks, journal,
+ * site imagery, site copy, and EN/PT/DE translations) directly into the database
+ * as DB-owned records (is_static_seed = 0, *_is_static = '0'), and sets
+ * static_code_purged = '1' so no static code fallbacks are needed at runtime.
+ *
+ * - If a table already contains records, existing DB edits & deletions are preserved,
+ *   any missing PT/DE seed translations on empty translation fields are saved into DB,
+ *   and is_static_seed is promoted to 0.
+ * - If a table or setting is currently empty (e.g. fresh DB or previously wiped),
+ *   the studio baseline records are written directly into DB as is_static_seed = 0.
+ */
+export async function synchronizeDatabaseContent(): Promise<DatabaseSyncResult> {
+  await initDatabase();
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+
+  let syncedCategories = 0;
+  let restoredCategories = 0;
+  let syncedProjects = 0;
+  let restoredProjects = 0;
+  let syncedJournal = 0;
+  let restoredJournal = 0;
+  let syncedSiteSettings = 0;
+  let restoredSiteSettings = 0;
+
+  // 1. Portfolio Categories
+  const existingCatsRes = await db.execute(
+    'SELECT id, translations_json, is_static_seed FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
+  );
+  if (existingCatsRes.rows.length === 0) {
+    for (let i = 0; i < PORTFOLIO_CATEGORIES.length; i += 1) {
+      const cat = PORTFOLIO_CATEGORIES[i];
+      const tr = buildSeedCategoryTranslations(cat.id);
+      await saveCategory(
+        {
+          ...cat,
+          ...(tr ? { translations: tr } : {}),
+        },
+        i,
+      );
+      syncedCategories += 1;
+      restoredCategories += 1;
+    }
+  } else {
+    for (const row of existingCatsRes.rows) {
+      const id = String(row.id);
+      const currentTr = String(row.translations_json ?? '').trim();
+      const needsTr = currentTr === '' || currentTr === '{}';
+      const seedTr = needsTr ? buildSeedCategoryTranslations(id) : undefined;
+      const wasStatic = Number(row.is_static_seed ?? 0) === 1;
+
+      if (wasStatic || seedTr) {
+        await db.execute({
+          sql: `UPDATE portfolio_categories
+                SET is_static_seed = 0,
+                    translations_json = CASE WHEN ? = 1 THEN ? ELSE translations_json END
+                WHERE id = ?`,
+          args: [seedTr ? 1 : 0, JSON.stringify(seedTr ?? {}), id],
+        });
+        syncedCategories += 1;
+      }
+    }
+  }
+
+  // 2. Projects / Artworks
+  const existingProjRes = await db.execute(
+    'SELECT id, translations_json, is_static_seed FROM projects ORDER BY sort_order ASC, floor ASC',
+  );
+  if (existingProjRes.rows.length === 0) {
+    for (const p of PROJECTS) {
+      const tr = buildSeedProjectTranslations(p.id);
+      await saveProject({
+        ...p,
+        ...(tr ? { translations: tr } : {}),
+      });
+      syncedProjects += 1;
+      restoredProjects += 1;
+    }
+  } else {
+    for (const row of existingProjRes.rows) {
+      const id = String(row.id);
+      const currentTr = String(row.translations_json ?? '').trim();
+      const needsTr = currentTr === '' || currentTr === '{}';
+      const seedTr = needsTr ? buildSeedProjectTranslations(id) : undefined;
+      const wasStatic = Number(row.is_static_seed ?? 0) === 1;
+
+      if (wasStatic || seedTr) {
+        await db.execute({
+          sql: `UPDATE projects
+                SET is_static_seed = 0,
+                    translations_json = CASE WHEN ? = 1 THEN ? ELSE translations_json END
+                WHERE id = ?`,
+          args: [seedTr ? 1 : 0, JSON.stringify(seedTr ?? {}), id],
+        });
+        syncedProjects += 1;
+      }
+    }
+  }
+
+  // 3. Journal / Exhibitions Entries
+  const existingJournalRes = await db.execute(
+    'SELECT id, translations_json, is_static_seed FROM journal_entries ORDER BY sort_order ASC',
+  );
+  if (existingJournalRes.rows.length === 0) {
+    for (const j of JOURNAL_ENTRIES) {
+      const tr = buildSeedJournalTranslations(j.id);
+      await saveJournalEntry({
+        ...j,
+        ...(tr ? { translations: tr } : {}),
+      });
+      syncedJournal += 1;
+      restoredJournal += 1;
+    }
+  } else {
+    for (const row of existingJournalRes.rows) {
+      const id = String(row.id);
+      const currentTr = String(row.translations_json ?? '').trim();
+      const needsTr = currentTr === '' || currentTr === '{}';
+      const seedTr = needsTr ? buildSeedJournalTranslations(id) : undefined;
+      const wasStatic = Number(row.is_static_seed ?? 0) === 1;
+
+      if (wasStatic || seedTr) {
+        await db.execute({
+          sql: `UPDATE journal_entries
+                SET is_static_seed = 0,
+                    translations_json = CASE WHEN ? = 1 THEN ? ELSE translations_json END
+                WHERE id = ?`,
+          args: [seedTr ? 1 : 0, JSON.stringify(seedTr ?? {}), id],
+        });
+        syncedJournal += 1;
+      }
+    }
+  }
+
+  // 4. Site Settings (Hero Slideshow, Practice Image, Model Image, Site Content EN/PT/DE)
+  const settingsRes = await db.execute(
+    `SELECT key, value FROM site_settings WHERE key IN (
+      'hero_image',
+      'hero_images',
+      'practice_image',
+      'model_image',
+      'site_content',
+      'hero_image_is_static',
+      'hero_images_is_static',
+      'practice_image_is_static',
+      'model_image_is_static',
+      'site_content_is_static'
+    )`,
+  );
+  const settingsMap = new Map<string, string>();
+  for (const r of settingsRes.rows) {
+    if (typeof r.key === 'string' && typeof r.value === 'string') {
+      settingsMap.set(r.key, r.value);
+    }
+  }
+
+  let parsedHeroSlides: string[] = [];
+  const rawHeroSlides = settingsMap.get('hero_images');
+  if (rawHeroSlides) {
+    try {
+      const arr = JSON.parse(rawHeroSlides) as unknown;
+      if (Array.isArray(arr)) {
+        parsedHeroSlides = arr.filter(
+          (u): u is string => typeof u === 'string' && u.trim().length > 0,
+        );
+      }
+    } catch {
+      parsedHeroSlides = [];
+    }
+  }
+  const singleHero = (settingsMap.get('hero_image') ?? '').trim();
+  const currentHeroSlides =
+    parsedHeroSlides.length > 0
+      ? parsedHeroSlides
+      : singleHero
+        ? [singleHero]
+        : [];
+
+  if (currentHeroSlides.length === 0) {
+    await updateHeroImagesSetting(HERO_IMAGES, { markStatic: false });
+    syncedSiteSettings += 1;
+    restoredSiteSettings += 1;
+  } else {
+    const heroChanged =
+      parsedHeroSlides.length === 0 ||
+      settingsMap.get('hero_images_is_static') !== '0' ||
+      settingsMap.get('hero_image_is_static') !== '0';
+    await updateHeroImagesSetting(currentHeroSlides, { markStatic: false });
+    if (heroChanged) syncedSiteSettings += 1;
+  }
+
+  const currentPracticeImage = (settingsMap.get('practice_image') ?? '').trim();
+  if (!currentPracticeImage) {
+    await updateSiteImageSetting('practice_image', PRACTICE_IMAGE, {
+      markStatic: false,
+    });
+    syncedSiteSettings += 1;
+    restoredSiteSettings += 1;
+  } else {
+    const changed = settingsMap.get('practice_image_is_static') !== '0';
+    await updateSiteImageSetting('practice_image', currentPracticeImage, {
+      markStatic: false,
+    });
+    if (changed) syncedSiteSettings += 1;
+  }
+
+  const currentModelImage = (settingsMap.get('model_image') ?? '').trim();
+  if (!currentModelImage) {
+    await updateSiteImageSetting('model_image', MODEL_IMAGE, {
+      markStatic: false,
+    });
+    syncedSiteSettings += 1;
+    restoredSiteSettings += 1;
+  } else {
+    const changed = settingsMap.get('model_image_is_static') !== '0';
+    await updateSiteImageSetting('model_image', currentModelImage, {
+      markStatic: false,
+    });
+    if (changed) syncedSiteSettings += 1;
+  }
+
+  let parsedSiteContent: Partial<SiteContent> | null = null;
+  const rawSiteContent = settingsMap.get('site_content');
+  if (rawSiteContent) {
+    try {
+      const parsed = JSON.parse(rawSiteContent) as Partial<SiteContent>;
+      if (parsed && typeof parsed === 'object') {
+        parsedSiteContent = parsed;
+      }
+    } catch {
+      parsedSiteContent = null;
+    }
+  }
+
+  const siteContentIsEmpty =
+    !parsedSiteContent ||
+    (!parsedSiteContent.heroRole?.en?.trim() &&
+      !parsedSiteContent.biographyStatement?.en?.trim() &&
+      (!Array.isArray(parsedSiteContent.practiceDisciplines) ||
+        parsedSiteContent.practiceDisciplines.length === 0) &&
+      (!Array.isArray(parsedSiteContent.biographyStats) ||
+        parsedSiteContent.biographyStats.length === 0));
+
+  if (siteContentIsEmpty) {
+    await updateSiteContentSetting(createDefaultSiteContent(), {
+      markStatic: false,
+    });
+    syncedSiteSettings += 1;
+    restoredSiteSettings += 1;
+  } else {
+    const defaultContent = createDefaultSiteContent();
+    const mergedContent: SiteContent = {
+      heroWordmark:
+        typeof parsedSiteContent?.heroWordmark === 'string' &&
+        parsedSiteContent.heroWordmark.trim()
+          ? parsedSiteContent.heroWordmark
+          : defaultContent.heroWordmark,
+      heroRole: parsedSiteContent?.heroRole ?? defaultContent.heroRole,
+      heroOrigin: parsedSiteContent?.heroOrigin ?? defaultContent.heroOrigin,
+      practiceSubtitle:
+        parsedSiteContent?.practiceSubtitle ?? defaultContent.practiceSubtitle,
+      practiceDisciplines: Array.isArray(parsedSiteContent?.practiceDisciplines)
+        ? parsedSiteContent.practiceDisciplines
+        : defaultContent.practiceDisciplines,
+      biographySubtitle:
+        parsedSiteContent?.biographySubtitle ?? defaultContent.biographySubtitle,
+      biographyStatement:
+        parsedSiteContent?.biographyStatement ??
+        defaultContent.biographyStatement,
+      biographyVideoId:
+        typeof parsedSiteContent?.biographyVideoId === 'string'
+          ? parsedSiteContent.biographyVideoId
+          : defaultContent.biographyVideoId,
+      biographyVideoStart:
+        typeof parsedSiteContent?.biographyVideoStart === 'number'
+          ? parsedSiteContent.biographyVideoStart
+          : defaultContent.biographyVideoStart,
+      biographyCaption:
+        parsedSiteContent?.biographyCaption ?? defaultContent.biographyCaption,
+      biographyStats: Array.isArray(parsedSiteContent?.biographyStats)
+        ? parsedSiteContent.biographyStats
+        : defaultContent.biographyStats,
+      contactEmail:
+        typeof parsedSiteContent?.contactEmail === 'string'
+          ? parsedSiteContent.contactEmail
+          : defaultContent.contactEmail,
+      contactStudioName:
+        typeof parsedSiteContent?.contactStudioName === 'string'
+          ? parsedSiteContent.contactStudioName
+          : defaultContent.contactStudioName,
+      contactStudioLocation:
+        typeof parsedSiteContent?.contactStudioLocation === 'string'
+          ? parsedSiteContent.contactStudioLocation
+          : defaultContent.contactStudioLocation,
+    };
+    const changed = settingsMap.get('site_content_is_static') !== '0';
+    await updateSiteContentSetting(mergedContent, { markStatic: false });
+    if (changed) syncedSiteSettings += 1;
+  }
+
+  // Mark database as 100% DB-authoritative (no static code fallback)
+  for (const key of [
+    'static_code_purged',
+    'seeded_categories_v1',
+    'seeded_projects_v1',
+    'seeded_journal_v1',
+    'upgraded_static_seed_v1',
+  ]) {
+    await db.execute({
+      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [key, nowIso],
+    });
+  }
+
+  const [catTotalRes, projTotalRes, journalTotalRes] = await Promise.all([
+    db.execute('SELECT COUNT(*) AS count FROM portfolio_categories'),
+    db.execute('SELECT COUNT(*) AS count FROM projects'),
+    db.execute('SELECT COUNT(*) AS count FROM journal_entries'),
+  ]);
+
+  return {
+    staticCodePurged: true,
+    synced: {
+      categories: syncedCategories,
+      projects: syncedProjects,
+      journal: syncedJournal,
+      siteSettings: syncedSiteSettings,
+    },
+    restoredFromEmpty: {
+      categories: restoredCategories,
+      projects: restoredProjects,
+      journal: restoredJournal,
+      siteSettings: restoredSiteSettings,
+    },
+    totals: {
+      categories: Number(catTotalRes.rows[0]?.count ?? 0),
+      projects: Number(projTotalRes.rows[0]?.count ?? 0),
+      journal: Number(journalTotalRes.rows[0]?.count ?? 0),
+    },
   };
 }
 

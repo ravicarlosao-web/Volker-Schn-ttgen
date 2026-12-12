@@ -46,6 +46,7 @@ import {
   saveJournalEntry,
   saveProject,
   syncAllToDatabase,
+  synchronizeDatabaseContent,
   updateEnquiryStatus,
   updateHeroImagesSetting,
   updateSiteContentSetting,
@@ -496,8 +497,55 @@ app.get('/api/admin/status', requireAdmin, async (_req, res) => {
   }
 });
 
-// Synchronize with Database & permanently purge untouched static code data
+// Synchronize, persist, and promote all studio content into Database (100% DB-only mode)
 app.post('/api/admin/sync-database', requireAdmin, async (_req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  try {
+    const result = await synchronizeDatabaseContent();
+    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
+      getPublicPortfolio(),
+      getStaticSeedSummary(),
+      listEnquiries(),
+    ]);
+    const siteImagesCount =
+      portfolio.heroImages.filter(Boolean).length +
+      (portfolio.practiceImage ? 1 : 0);
+
+    const syncedCount =
+      result.synced.categories +
+      result.synced.projects +
+      result.synced.journal +
+      result.synced.siteSettings;
+    const restoredCount =
+      result.restoredFromEmpty.categories +
+      result.restoredFromEmpty.projects +
+      result.restoredFromEmpty.journal +
+      result.restoredFromEmpty.siteSettings;
+
+    res.json({
+      ok: true,
+      ...result,
+      syncedCount,
+      restoredCount,
+      staticSeedSummary,
+      sync: computeCloudSyncStats(portfolio),
+      counts: {
+        siteImages: siteImagesCount,
+        categories: portfolio.categories.length,
+        projects: portfolio.projects.length,
+        journal: portfolio.journalEntries.length,
+        enquiriesNew: enquiries.filter((e) => e.status === 'NEW').length,
+        enquiriesTotal: enquiries.length,
+      },
+      portfolio,
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to synchronize database.');
+  }
+});
+
+// Explicit Danger Zone action: purge untouched static seed records from DB
+app.post('/api/admin/purge-static', requireAdmin, async (_req, res) => {
   if (!ensureDatabaseAvailable(res)) return;
   try {
     const result = await purgeStaticCodeAndSync();
@@ -540,7 +588,7 @@ app.post('/api/admin/sync-database', requireAdmin, async (_req, res) => {
       portfolio,
     });
   } catch (err) {
-    handleRouteError(res, err, 'Unable to synchronize database.');
+    handleRouteError(res, err, 'Unable to clear untouched static records.');
   }
 });
 
@@ -1460,8 +1508,13 @@ function registerProductionHtmlRoutes(): void {
 
     try {
       const rawHtml = await readBuiltHtmlTemplate();
-      const portfolio = await getPublicPortfolio();
-      const enriched = injectHtmlSeoMeta(rawHtml, req, portfolio);
+      let finalHtml = rawHtml;
+      try {
+        const portfolio = await getPublicPortfolio();
+        finalHtml = injectHtmlSeoMeta(rawHtml, req, portfolio);
+      } catch {
+        // Keep base HTML shell if DB/SEO lookup is transiently unavailable
+      }
       const headers: Record<string, string> = {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store, max-age=0',
@@ -1472,7 +1525,7 @@ function registerProductionHtmlRoutes(): void {
         headers['Pragma'] = 'no-cache';
         headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';
       }
-      res.status(200).set(headers).end(enriched);
+      res.status(200).set(headers).end(finalHtml);
     } catch (err) {
       next(err);
     }

@@ -1557,7 +1557,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
-  const handleSyncDatabasePurge = async () => {
+  const handleSyncDatabase = async () => {
     if (!adminStorage.persistenceEnabled || syncingDatabase) return;
     setSyncingDatabase(true);
     try {
@@ -1566,14 +1566,25 @@ export function AdminPage({ onExit }: AdminPageProps) {
       });
       const body = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
-        purgedCount?: number;
-        categoriesDeleted?: number;
-        projectsDeleted?: number;
-        journalDeleted?: number;
-        settingsCleared?: number;
-        categoriesRemaining?: number;
-        projectsRemaining?: number;
-        journalRemaining?: number;
+        syncedCount?: number;
+        restoredCount?: number;
+        synced?: {
+          categories: number;
+          projects: number;
+          journal: number;
+          siteSettings: number;
+        };
+        restoredFromEmpty?: {
+          categories: number;
+          projects: number;
+          journal: number;
+          siteSettings: number;
+        };
+        totals?: {
+          categories: number;
+          projects: number;
+          journal: number;
+        };
         staticSeedSummary?: StaticSeedSummary;
         sync?: AdminSyncStats;
         counts?: AdminStorageCounts;
@@ -1609,20 +1620,94 @@ export function AdminPage({ onExit }: AdminPageProps) {
         counts: body.counts ?? prev.counts,
       }));
 
+      const catsTotal = body.totals?.categories ?? body.counts?.categories ?? 0;
+      const worksTotal = body.totals?.projects ?? body.counts?.projects ?? 0;
+      const journalTotal = body.totals?.journal ?? body.counts?.journal ?? 0;
+      const restoredTotal = body.restoredCount ?? 0;
+      const syncedTotal = body.syncedCount ?? 0;
+
+      const summary =
+        restoredTotal > 0
+          ? `Sincronização concluída: ${restoredTotal} registo(s) gravado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal e definições/textos EN/PT/DE). Modo 100% Banco de Dados ativo.`
+          : syncedTotal > 0
+            ? `Sincronização concluída: ${syncedTotal} registo(s) promovido(s) e guardado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`
+            : `Banco de dados verificado e sincronizado (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`;
+
+      setLastDbSyncSummary(summary);
+      await refreshPortfolio();
+      await fetchAdminStatusAndEnquiries();
+      notify('ok', 'Tudo sincronizado e guardado no banco de dados.');
+    } catch {
+      notify('err', 'Network error synchronizing with database.');
+    } finally {
+      setSyncingDatabase(false);
+    }
+  };
+
+  const handlePurgeStaticDatabase = async () => {
+    if (!adminStorage.persistenceEnabled || syncingDatabase) return;
+    setSyncingDatabase(true);
+    try {
+      const res = await adminFetch('/api/admin/purge-static', {
+        method: 'POST',
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        purgedCount?: number;
+        categoriesDeleted?: number;
+        projectsDeleted?: number;
+        journalDeleted?: number;
+        settingsCleared?: number;
+        categoriesRemaining?: number;
+        projectsRemaining?: number;
+        journalRemaining?: number;
+        staticSeedSummary?: StaticSeedSummary;
+        sync?: AdminSyncStats;
+        counts?: AdminStorageCounts;
+        error?: string;
+      };
+
+      if (!res.ok || !body.ok) {
+        notify('err', body.error || 'Unable to clear untouched static items.');
+        return;
+      }
+
+      setConfirmSyncPurge(false);
+      setEditingCategoryId(null);
+      setEditingWorkId(null);
+      setEditingJournalId(null);
+      resetCategoryForm();
+      resetWorkForm();
+      resetJournalForm();
+
+      setAdminStorage((prev) => ({
+        ...prev,
+        staticCodePurged: true,
+        staticSeedSummary:
+          body.staticSeedSummary ?? {
+            staticCodePurged: true,
+            categoriesStaticCount: 0,
+            projectsStaticCount: 0,
+            journalStaticCount: 0,
+            siteSettingsStaticCount: 0,
+            totalStaticRecords: 0,
+          },
+        sync: body.sync ?? prev.sync,
+        counts: body.counts ?? prev.counts,
+      }));
+
       const removed = body.purgedCount ?? 0;
       const catsLeft = body.categoriesRemaining ?? 0;
       const worksLeft = body.projectsRemaining ?? 0;
       const journalLeft = body.journalRemaining ?? 0;
-      const summary =
-        removed > 0
-          ? `Synced with database: permanently deleted ${removed} untouched static code item(s) (${body.categoriesDeleted ?? 0} categories, ${body.projectsDeleted ?? 0} artworks, ${body.journalDeleted ?? 0} journal, ${body.settingsCleared ?? 0} settings). Preserved DB items: ${catsLeft} categories, ${worksLeft} artworks, ${journalLeft} journal entries.`
-          : `Database synchronized (DB-only mode active). Preserved items: ${catsLeft} categories, ${worksLeft} artworks, ${journalLeft} journal entries.`;
-      setLastDbSyncSummary(summary);
+      setLastDbSyncSummary(
+        `Limpeza concluída: ${removed} item(ns) estático(s) não editado(s) removido(s). Restantes no banco: ${catsLeft} categorias, ${worksLeft} obras, ${journalLeft} entradas de jornal.`,
+      );
       await refreshPortfolio();
       await fetchAdminStatusAndEnquiries();
-      notify('ok', 'Database synchronized. Static code data permanently cleared.');
+      notify('ok', 'Untouched static items removed.');
     } catch {
-      notify('err', 'Network error synchronizing with database.');
+      notify('err', 'Network error clearing static items.');
     } finally {
       setSyncingDatabase(false);
     }
@@ -1869,7 +1954,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
       id: 'sync',
       code: '06',
       label: 'DB SYNC',
-      meta: isStaticPurged ? 'DB' : `${staticSeedSummary.totalStaticRecords} STATIC`,
+      meta:
+        isStaticPurged && staticSeedSummary.totalStaticRecords === 0
+          ? 'DB OK'
+          : `${staticSeedSummary.totalStaticRecords} PEND`,
     },
   ];
 
@@ -5208,67 +5296,72 @@ export function AdminPage({ onExit }: AdminPageProps) {
               </button>
             </div>
 
-            {/* Primary Database Sync & Static Code Purge Card (Local SQLite + Turso Cloud) */}
+            {/* Primary Database Sync Card (Local SQLite + Turso Cloud) */}
             <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    BANCO DE DADOS · DADOS ESTÁTICOS DO CÓDIGO
+                    BANCO DE DADOS · ENVIAR E FIXAR CONTEÚDO NO BANCO
                   </span>
                   <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
                     Sincronizar com o Banco de Dados
                   </h3>
                   <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Elimina permanentemente todos os registos estáticos iniciais que vieram do
-                    código (textos padrão, categorias, obras e entradas de jornal não editadas) e
-                    desativa qualquer fallback estático no código. Itens criados ou editados por si
-                    permanecem 100% guardados no banco de dados.
+                    Envia, grava e fixa todas as categorias, obras, entradas do jornal, imagens,
+                    textos e traduções (EN / PT / DE) diretamente no banco de dados (
+                    {tursoCloud ? 'Turso Cloud' : 'Local SQLite'}), ativando o modo 100% Banco de
+                    Dados sem perder edições nem depender de dados estáticos do código. Se alguma
+                    tabela estiver vazia, o conteúdo completo é gravado automaticamente no banco.
                   </p>
                 </div>
                 <span
                   className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 ${
-                    isStaticPurged
+                    isStaticPurged &&
+                    staticSeedSummary.totalStaticRecords === 0 &&
+                    categories.length > 0
                       ? 'bg-black text-white border-black'
                       : 'bg-[#fafafa] text-black border-black/30'
                   }`}
                 >
-                  {isStaticPurged
-                    ? 'DB-ONLY · STATIC PURGED'
-                    : `${staticSeedSummary.totalStaticRecords} UNTOUCHED STATIC ITEM(S)`}
+                  {isStaticPurged &&
+                  staticSeedSummary.totalStaticRecords === 0 &&
+                  categories.length > 0
+                    ? '100% DB · SINCRONIZADO'
+                    : `${staticSeedSummary.totalStaticRecords} POR SINCRONIZAR`}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-black/15">
                 <div>
                   <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    STATIC CATEGORIES
+                    CATEGORIAS NO BANCO
                   </span>
                   <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {staticSeedSummary.categoriesStaticCount}
+                    {categories.length}
                   </span>
                 </div>
                 <div>
                   <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    STATIC ARTWORKS
+                    OBRAS NO BANCO
                   </span>
                   <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {staticSeedSummary.projectsStaticCount}
+                    {projects.length}
                   </span>
                 </div>
                 <div>
                   <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    STATIC JOURNAL
+                    JORNAL NO BANCO
                   </span>
                   <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {staticSeedSummary.journalStaticCount}
+                    {journalEntries.length}
                   </span>
                 </div>
                 <div>
                   <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    STATIC SITE SETTINGS
+                    PENDENTES DO CÓDIGO
                   </span>
                   <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {staticSeedSummary.siteSettingsStaticCount}
+                    {staticSeedSummary.totalStaticRecords}
                   </span>
                 </div>
               </div>
@@ -5283,51 +5376,68 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
                   DATABASE WRITE DISABLED: Configure local SQLite or Turso credentials to sync.
                 </div>
-              ) : confirmSyncPurge ? (
-                <div className="border border-black bg-[#fafafa] p-4 space-y-4">
-                  <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-black">
-                    Confirmar limpeza: todos os {staticSeedSummary.totalStaticRecords} item(ns)
-                    estático(s) do código serão eliminados da base de dados ({tursoCloud ? 'Turso Cloud' : 'Local SQLite'}).
-                    Obras, categorias, textos e jornal editados/criados no Admin serão preservados.
-                  </p>
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      disabled={syncingDatabase}
-                      onClick={() => void handleSyncDatabasePurge()}
-                      className="inline-flex items-center gap-2 border border-red-700 bg-red-700 text-white px-5 py-3 font-mono text-[10px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Database className="w-3.5 h-3.5" />
-                      <span>
-                        {syncingDatabase
-                          ? 'SYNCHRONIZING & PURGING...'
-                          : 'CONFIRMAR: SINCRONIZAR E ELIMINAR DADOS ESTÁTICOS'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={syncingDatabase}
-                      onClick={() => setConfirmSyncPurge(false)}
-                      className="border border-black/30 bg-white text-black px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase hover:border-black cursor-pointer disabled:opacity-50"
-                    >
-                      CANCELAR
-                    </button>
-                  </div>
-                </div>
               ) : (
                 <button
                   type="button"
                   disabled={syncingDatabase}
-                  onClick={() => setConfirmSyncPurge(true)}
+                  onClick={() => void handleSyncDatabase()}
                   className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Database className="w-4 h-4" strokeWidth={1.5} />
                   <span>
-                    {isStaticPurged
-                      ? 'RE-SINCRONIZAR COM O BANCO DE DADOS (MODO 100% DB ATIVO)'
-                      : 'SINCRONIZAR COM O BANCO DE DADOS (ELIMINAR DADOS DO CÓDIGO)'}
+                    {syncingDatabase
+                      ? 'A SINCRONIZAR COM O BANCO DE DADOS...'
+                      : 'SINCRONIZAR COM O BANCO DE DADOS (GRAVAR E ATUALIZAR TUDO)'}
                   </span>
                 </button>
+              )}
+
+              {persistenceEnabled && staticSeedSummary.totalStaticRecords > 0 && (
+                <div className="pt-4 border-t border-black/15">
+                  {confirmSyncPurge ? (
+                    <div className="border border-red-300 bg-red-50 p-4 space-y-3">
+                      <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-red-900">
+                        ZONA DE LIMPEZA: Remover apenas os {staticSeedSummary.totalStaticRecords} item(ns)
+                        iniciais ainda não editados do banco de dados (obras/textos criados ou editados
+                        por si não são apagados).
+                      </p>
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="button"
+                          disabled={syncingDatabase}
+                          onClick={() => void handlePurgeStaticDatabase()}
+                          className="inline-flex items-center gap-2 border border-red-700 bg-red-700 text-white px-4 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                          <span>CONFIRMAR LIMPEZA DE ITENS INICIAIS</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={syncingDatabase}
+                          onClick={() => setConfirmSyncPurge(false)}
+                          className="border border-black/30 bg-white text-black px-4 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:border-black cursor-pointer disabled:opacity-50"
+                        >
+                          CANCELAR
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#595959]">
+                        OPCIONAL: Prefere começar um catálogo vazio sem os itens de exemplo?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={syncingDatabase}
+                        onClick={() => setConfirmSyncPurge(true)}
+                        className="inline-flex items-center gap-1.5 border border-red-700/40 px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-red-700 hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        <span>LIMPAR ITENS INICIAIS NÃO EDITADOS</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
