@@ -364,6 +364,9 @@ function collectPortfolioImageUrls(
   }
   for (const entry of portfolio.journalEntries) {
     if (entry.image) urls.add(entry.image);
+    for (const g of entry.gallery ?? []) {
+      if (g) urls.add(g);
+    }
   }
   return Array.from(urls);
 }
@@ -541,15 +544,14 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
       projects: current.projects.map((proj) => ({
         ...proj,
         image: resolveMigrated(proj.image),
-        gallery: [
-          resolveMigrated(proj.gallery[0]),
-          resolveMigrated(proj.gallery[1]),
-          resolveMigrated(proj.gallery[2]),
-        ] as [string, string, string],
+        gallery: proj.gallery.map(resolveMigrated),
       })),
       journalEntries: current.journalEntries.map((entry) => ({
         ...entry,
         image: resolveMigrated(entry.image),
+        ...(entry.gallery && entry.gallery.length > 0
+          ? { gallery: entry.gallery.map(resolveMigrated) }
+          : {}),
       })),
     };
 
@@ -682,6 +684,8 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => {
     const categoryLine = cleanString(req.body?.categoryLine, 160);
     const metaLine = cleanString(req.body?.metaLine, 160);
     const image = cleanString(req.body?.image, 1200);
+    const imageOrientation: 'vertical' | 'horizontal' =
+      req.body?.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical';
     const translations = sanitizeCategoryTranslations(req.body?.translations);
 
     if (!id || !title || !categoryLine || !isSafeAssetUrl(image)) {
@@ -705,6 +709,7 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => {
       categoryLine,
       metaLine,
       image,
+      imageOrientation,
       ...(translations ? { translations } : {}),
     };
     await saveCategory(item);
@@ -739,6 +744,8 @@ async function handleUpdateCategory(req: Request, res: Response) {
     const categoryLine = cleanString(req.body?.categoryLine, 160);
     const metaLine = cleanString(req.body?.metaLine, 160);
     const image = cleanString(req.body?.image, 1200);
+    const imageOrientation: 'vertical' | 'horizontal' =
+      req.body?.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical';
     const translations = sanitizeCategoryTranslations(req.body?.translations);
 
     if (!id || !title || !code || !categoryLine || !isSafeAssetUrl(image)) {
@@ -758,6 +765,7 @@ async function handleUpdateCategory(req: Request, res: Response) {
       categoryLine,
       metaLine,
       image,
+      imageOrientation,
       ...(translations ? { translations } : {}),
     };
     await saveCategory(item);
@@ -850,13 +858,15 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
     const id = await resolveUniqueId(rawSlug, projectExists);
 
     const rawGallery = Array.isArray(req.body?.gallery)
-      ? req.body.gallery
-      : [image, image, image];
-    const gallery: [string, string, string] = [
-      isSafeAssetUrl(rawGallery[0]) ? cleanString(rawGallery[0], 1200) : image,
-      isSafeAssetUrl(rawGallery[1]) ? cleanString(rawGallery[1], 1200) : image,
-      isSafeAssetUrl(rawGallery[2]) ? cleanString(rawGallery[2], 1200) : image,
-    ];
+      ? (req.body.gallery as unknown[])
+          .map((u) => cleanString(u, 1200))
+          .filter(Boolean)
+      : [];
+    if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
+      res.status(400).json({ error: 'One or more gallery image URLs are invalid.' });
+      return;
+    }
+    const gallery: string[] = rawGallery;
 
     const rawSteps = Array.isArray(req.body?.steps) ? req.body.steps : [];
     const steps: [
@@ -942,13 +952,15 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     }
 
     const rawGallery = Array.isArray(req.body?.gallery)
-      ? req.body.gallery
-      : [image, image, image];
-    const gallery: [string, string, string] = [
-      isSafeAssetUrl(rawGallery[0]) ? cleanString(rawGallery[0], 1200) : image,
-      isSafeAssetUrl(rawGallery[1]) ? cleanString(rawGallery[1], 1200) : image,
-      isSafeAssetUrl(rawGallery[2]) ? cleanString(rawGallery[2], 1200) : image,
-    ];
+      ? (req.body.gallery as unknown[])
+          .map((u) => cleanString(u, 1200))
+          .filter(Boolean)
+      : [];
+    if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
+      res.status(400).json({ error: 'One or more gallery image URLs are invalid.' });
+      return;
+    }
+    const gallery: string[] = rawGallery;
 
     const rawSteps = Array.isArray(req.body?.steps) ? req.body.steps : [];
     const steps: [
@@ -1055,6 +1067,18 @@ app.post('/api/admin/journal', requireAdmin, async (req, res) => {
           .filter(Boolean)
       : [];
 
+    const rawGallery = Array.isArray(req.body?.gallery)
+      ? (req.body.gallery as unknown[])
+          .map((u) => cleanString(u, 1200))
+          .filter(Boolean)
+      : [];
+    if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
+      res.status(400).json({
+        error: 'One or more journal gallery image URLs are invalid.',
+      });
+      return;
+    }
+
     if (!rawSlug || !title || !subtitle || !isSafeAssetUrl(image)) {
       res.status(400).json({
         error: 'Entry title, subtitle, and a valid cover image URL are required.',
@@ -1073,6 +1097,7 @@ app.post('/api/admin/journal', requireAdmin, async (req, res) => {
       title,
       subtitle,
       image,
+      ...(rawGallery.length > 0 ? { gallery: rawGallery } : {}),
       creditLabel,
       creditValue,
       secondaryLabel,
@@ -1127,6 +1152,18 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
           .filter(Boolean)
       : [];
 
+    const rawGallery = Array.isArray(req.body?.gallery)
+      ? (req.body.gallery as unknown[])
+          .map((u) => cleanString(u, 1200))
+          .filter(Boolean)
+      : [];
+    if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
+      res.status(400).json({
+        error: 'One or more journal gallery image URLs are invalid.',
+      });
+      return;
+    }
+
     if (!id || !title || !subtitle || !isSafeAssetUrl(image)) {
       res.status(400).json({ error: 'Invalid journal entry payload.' });
       return;
@@ -1146,6 +1183,7 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
       title,
       subtitle,
       image,
+      ...(rawGallery.length > 0 ? { gallery: rawGallery } : {}),
       creditLabel,
       creditValue,
       secondaryLabel,

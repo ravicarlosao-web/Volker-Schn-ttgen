@@ -178,24 +178,43 @@ export function ProjectDetailPage({
           );
         })()}
 
-        {/* 3-Column Vertical Gallery Triptych */}
-        <section className="mt-16 lg:mt-20">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {localizedProject.gallery.map((imgSrc, index) => (
-              <div
-                key={`${localizedProject.id}-gallery-${index}`}
-                className="aspect-[3/4] w-full overflow-hidden bg-[#F2F2F2]"
-              >
-                <ArchitecturalImage
-                  src={imgSrc}
-                  alt={`${localizedProject.title} — ${index + 1}`}
-                  fallbackTitle={`${localizedProject.title} (${index + 1})`}
-                  className="w-full h-full object-cover"
-                />
+        {/* Artwork Documentation Gallery (unlimited photographs) */}
+        {(() => {
+          const galleryImages = (localizedProject.gallery ?? []).filter((src) =>
+            Boolean(src?.trim()),
+          );
+          if (galleryImages.length === 0) return null;
+
+          const gridClass =
+            galleryImages.length === 1
+              ? 'grid-cols-1 max-w-[780px]'
+              : galleryImages.length === 2
+                ? 'grid-cols-1 md:grid-cols-2'
+                : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
+
+          const aspectClass =
+            galleryImages.length <= 2 ? 'aspect-[4/3]' : 'aspect-[3/4]';
+
+          return (
+            <section className="mt-16 lg:mt-20">
+              <div className={`grid ${gridClass} gap-6`}>
+                {galleryImages.map((imgSrc, index) => (
+                  <div
+                    key={`${localizedProject.id}-gallery-${index}`}
+                    className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2]`}
+                  >
+                    <ArchitecturalImage
+                      src={imgSrc}
+                      alt={`${localizedProject.title} — ${index + 1}`}
+                      fallbackTitle={`${localizedProject.title} (${index + 1})`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
+            </section>
+          );
+        })()}
 
         {/* Bottom Project Switcher Bar */}
         <div className="mt-16 lg:mt-20 pt-8 pb-12 border-t border-black/20 flex flex-wrap items-center justify-between gap-6">

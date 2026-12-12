@@ -86,6 +86,7 @@ async function runSchemaAndSeed(): Promise<void> {
       category_line TEXT NOT NULL,
       meta_line TEXT NOT NULL,
       image TEXT NOT NULL,
+      image_orientation TEXT NOT NULL DEFAULT 'vertical',
       translations_json TEXT NOT NULL DEFAULT '{}',
       sort_order INTEGER NOT NULL DEFAULT 0
     )
@@ -121,6 +122,7 @@ async function runSchemaAndSeed(): Promise<void> {
       title TEXT NOT NULL,
       subtitle TEXT NOT NULL,
       image TEXT NOT NULL,
+      gallery_json TEXT NOT NULL DEFAULT '[]',
       credit_label TEXT NOT NULL,
       credit_value TEXT NOT NULL,
       secondary_label TEXT NOT NULL,
@@ -137,13 +139,23 @@ async function runSchemaAndSeed(): Promise<void> {
     )
   `);
 
-  // Idempotent schema upgrade for existing SQLite / Turso tables created before translations_json
+  // Idempotent schema upgrades for existing SQLite / Turso tables
   for (const table of ['portfolio_categories', 'projects', 'journal_entries'] as const) {
     const info = await db.execute(`PRAGMA table_info(${table})`);
-    const hasCol = info.rows.some((r) => String(r.name) === 'translations_json');
-    if (!hasCol) {
+    const colNames = new Set(info.rows.map((r) => String(r.name)));
+    if (!colNames.has('translations_json')) {
       await db.execute(
         `ALTER TABLE ${table} ADD COLUMN translations_json TEXT NOT NULL DEFAULT '{}'`,
+      );
+    }
+    if (table === 'portfolio_categories' && !colNames.has('image_orientation')) {
+      await db.execute(
+        `ALTER TABLE portfolio_categories ADD COLUMN image_orientation TEXT NOT NULL DEFAULT 'vertical'`,
+      );
+    }
+    if (table === 'journal_entries' && !colNames.has('gallery_json')) {
+      await db.execute(
+        `ALTER TABLE journal_entries ADD COLUMN gallery_json TEXT NOT NULL DEFAULT '[]'`,
       );
     }
   }
@@ -386,7 +398,7 @@ export async function getPublicPortfolio(): Promise<{
       "SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')",
     ),
     db.execute(
-      'SELECT id, code, title, category_line, meta_line, image, translations_json FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
+      'SELECT id, code, title, category_line, meta_line, image, image_orientation, translations_json FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
     ),
     db.execute('SELECT * FROM projects ORDER BY sort_order ASC, floor ASC'),
     db.execute('SELECT * FROM journal_entries ORDER BY sort_order ASC'),
@@ -427,6 +439,8 @@ export async function getPublicPortfolio(): Promise<{
     const translations = parseTranslations<PortfolioCategoryItem['translations']>(
       r.translations_json,
     );
+    const imageOrientation =
+      String(r.image_orientation) === 'horizontal' ? 'horizontal' : 'vertical';
     return {
       id: String(r.id),
       code: String(r.code),
@@ -434,28 +448,22 @@ export async function getPublicPortfolio(): Promise<{
       categoryLine: String(r.category_line),
       metaLine: String(r.meta_line),
       image: String(r.image),
+      imageOrientation,
       ...(translations ? { translations } : {}),
     };
   });
 
   const projects: ProjectItem[] = projRes.rows.map((r) => {
-    let gallery: [string, string, string] = [
-      String(r.image),
-      String(r.image),
-      String(r.image),
-    ];
+    let gallery: string[] = [];
     try {
-      const parsed = JSON.parse(String(r.gallery_json)) as string[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const primaryImg = String(r.image);
-        gallery = [
-          parsed[0] || primaryImg,
-          parsed[1] || primaryImg,
-          parsed[2] || primaryImg,
-        ];
+      const parsed = JSON.parse(String(r.gallery_json)) as unknown;
+      if (Array.isArray(parsed)) {
+        gallery = parsed
+          .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+          .map((u) => u.trim());
       }
     } catch {
-      // fallback preserved
+      gallery = [];
     }
 
     let steps: ProjectItem['steps'] = [
@@ -499,6 +507,7 @@ export async function getPublicPortfolio(): Promise<{
   const journalEntries: JournalEntry[] = journalRes.rows.map((r) => {
     let introParagraphs: string[] = [];
     let details: string[] = [];
+    let gallery: string[] = [];
     try {
       introParagraphs = JSON.parse(String(r.intro_paragraphs_json)) as string[];
     } catch {
@@ -508,6 +517,18 @@ export async function getPublicPortfolio(): Promise<{
       details = JSON.parse(String(r.details_json)) as string[];
     } catch {
       details = [];
+    }
+    try {
+      if (typeof r.gallery_json === 'string' && r.gallery_json.trim()) {
+        const parsed = JSON.parse(r.gallery_json) as unknown;
+        if (Array.isArray(parsed)) {
+          gallery = parsed
+            .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+            .map((u) => u.trim());
+        }
+      }
+    } catch {
+      gallery = [];
     }
 
     const translations = parseTranslations<JournalEntry['translations']>(
@@ -521,6 +542,7 @@ export async function getPublicPortfolio(): Promise<{
       title: String(r.title),
       subtitle: String(r.subtitle),
       image: String(r.image),
+      ...(gallery.length > 0 ? { gallery } : {}),
       creditLabel: String(r.credit_label),
       creditValue: String(r.credit_value),
       secondaryLabel: String(r.secondary_label),
@@ -626,15 +648,19 @@ export async function saveCategory(
     order = Number(maxRes.rows[0]?.max_order ?? -1) + 1;
   }
 
+  const orientation =
+    category.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical';
+
   await db.execute({
-    sql: `INSERT INTO portfolio_categories (id, code, title, category_line, meta_line, image, translations_json, sort_order)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    sql: `INSERT INTO portfolio_categories (id, code, title, category_line, meta_line, image, image_orientation, translations_json, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             code = excluded.code,
             title = excluded.title,
             category_line = excluded.category_line,
             meta_line = excluded.meta_line,
             image = excluded.image,
+            image_orientation = excluded.image_orientation,
             translations_json = excluded.translations_json`,
     args: [
       category.id,
@@ -643,6 +669,7 @@ export async function saveCategory(
       category.categoryLine,
       category.metaLine,
       category.image,
+      orientation,
       JSON.stringify(category.translations ?? {}),
       order,
     ],
@@ -827,17 +854,18 @@ export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
 
   await db.execute({
     sql: `INSERT INTO journal_entries (
-            id, date, category, title, subtitle, image,
+            id, date, category, title, subtitle, image, gallery_json,
             credit_label, credit_value, secondary_label, secondary_value,
             intro_paragraphs_json, large_heading, large_heading_text,
             sub_heading, sub_heading_text, details_json, translations_json, featured, sort_order
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             date = excluded.date,
             category = excluded.category,
             title = excluded.title,
             subtitle = excluded.subtitle,
             image = excluded.image,
+            gallery_json = excluded.gallery_json,
             credit_label = excluded.credit_label,
             credit_value = excluded.credit_value,
             secondary_label = excluded.secondary_label,
@@ -857,6 +885,7 @@ export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
       entry.title,
       entry.subtitle,
       entry.image,
+      JSON.stringify(entry.gallery ?? []),
       entry.creditLabel,
       entry.creditValue,
       entry.secondaryLabel,

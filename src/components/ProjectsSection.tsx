@@ -22,6 +22,7 @@ interface CategoryRowProps {
 
 function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
+  const isHorizontal = category.imageOrientation === 'horizontal';
 
   const { scrollYProgress } = useScroll({
     target: rowRef,
@@ -42,7 +43,9 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
       <button
         type="button"
         onClick={() => onSelectCategory(category.id)}
-        className="relative w-full text-left py-9 lg:py-11 px-2 sm:px-3 grid grid-cols-1 md:grid-cols-12 gap-6 items-center group cursor-pointer bg-white hover:bg-black transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-black"
+        className={`relative w-full text-left ${
+          isHorizontal ? 'py-7 lg:py-9' : 'py-9 lg:py-11'
+        } px-2 sm:px-3 grid grid-cols-1 md:grid-cols-12 gap-6 items-center group cursor-pointer bg-white hover:bg-black transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-black`}
       >
         {/* Index Code */}
         <motion.div style={{ y: rowY, opacity: rowOpacity }} className="md:col-span-2">
@@ -81,11 +84,15 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
           />
         </motion.div>
 
-        {/* Scroll-Entering Full-Color Category Photograph (Vertical Rectangular 3:4) */}
-        <div className="md:col-span-4 flex md:justify-end md:group-hover:-translate-x-3 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
+        {/* Scroll-Entering Full-Color Category Photograph (Vertical 3:4 or Corner Horizontal 16:10) */}
+        <div className="md:col-span-4 flex justify-end items-center md:group-hover:-translate-x-3 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
           <motion.div
             style={{ clipPath: imageClip }}
-            className="aspect-[3/4] w-full max-w-[300px] md:max-w-[240px] lg:max-w-[265px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className={
+              isHorizontal
+                ? 'aspect-[16/10] w-full max-w-[320px] md:max-w-[260px] lg:max-w-[300px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
+                : 'aspect-[3/4] w-full max-w-[300px] md:max-w-[240px] lg:max-w-[265px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
+            }
           >
             <motion.div style={{ scale: imageScale }} className="w-full h-full">
               <ArchitecturalImage

@@ -176,6 +176,44 @@ export function JournalDetailPage({
           </div>
         )}
 
+        {/* Additional Journal Photographs (unlimited) */}
+        {(() => {
+          const extraPhotos = (loc.gallery ?? []).filter((src) =>
+            Boolean(src?.trim()),
+          );
+          if (extraPhotos.length === 0) return null;
+
+          const gridClass =
+            extraPhotos.length === 1
+              ? 'grid-cols-1 max-w-[920px]'
+              : extraPhotos.length === 2
+                ? 'grid-cols-1 md:grid-cols-2'
+                : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
+
+          const aspectClass =
+            extraPhotos.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]';
+
+          return (
+            <section className="mt-16 lg:mt-20 pt-8 border-t border-black/15">
+              <div className={`grid ${gridClass} gap-6`}>
+                {extraPhotos.map((imgSrc, index) => (
+                  <div
+                    key={`${loc.id}-journal-gallery-${index}`}
+                    className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2]`}
+                  >
+                    <ArchitecturalImage
+                      src={imgSrc}
+                      alt={`${loc.title} — ${index + 2}`}
+                      fallbackTitle={`${loc.title} (${index + 2})`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
+
         {/* Bottom Switcher Bar (Next entry / All entries) */}
         <div className="mt-20 lg:mt-24 pt-8 pb-12 border-t border-black/20 flex flex-wrap items-center justify-between gap-6">
           <button

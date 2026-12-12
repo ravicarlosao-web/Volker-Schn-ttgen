@@ -169,7 +169,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         index: 'INDEX',
         projects: 'PORTFOLIO',
         practice: 'PRACTICE',
-        studio: 'STUDIO',
+        studio: 'BIOGRAPHY',
         journal: 'JOURNAL',
         contact: 'CONTACT',
       },

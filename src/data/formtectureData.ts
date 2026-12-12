@@ -14,6 +14,7 @@ export interface ProjectStep {
 
 export type PortfolioCategory = string;
 export type PortfolioCategoryId = 'ALL' | PortfolioCategory;
+export type CoverImageOrientation = 'vertical' | 'horizontal';
 
 export interface EnquiryItem {
   id: string;
@@ -68,6 +69,7 @@ export interface PortfolioCategoryItem {
   categoryLine: string;
   metaLine: string;
   image: string;
+  imageOrientation?: CoverImageOrientation;
   translations?: Partial<Record<ContentLocale, CategoryTranslation>>;
 }
 
@@ -84,7 +86,7 @@ export interface ProjectItem {
   context: string;
   lead: string;
   image: string;
-  gallery: [string, string, string];
+  gallery: string[];
   steps: [ProjectStep, ProjectStep, ProjectStep];
   featured: boolean;
   translations?: Partial<Record<ContentLocale, ProjectTranslation>>;
@@ -111,6 +113,7 @@ export interface JournalEntry {
   title: string;
   subtitle: string;
   image: string;
+  gallery?: string[];
   creditLabel: string;
   creditValue: string;
   secondaryLabel: string;
@@ -212,7 +215,7 @@ export const ELEVATOR_FLOORS: FloorItem[] = [
   {
     id: 'studio',
     code: '00',
-    label: 'STUDIO',
+    label: 'BIOGRAPHY',
     elevation: '±0.00',
     sectionEyebrow: 'BIOGRAPHY & STUDIO',
     theme: 'dark',

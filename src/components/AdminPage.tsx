@@ -307,6 +307,7 @@ const EMPTY_CATEGORY: PortfolioCategoryItem = {
   categoryLine: '',
   metaLine: '',
   image: '',
+  imageOrientation: 'vertical',
   translations: {},
 };
 
@@ -324,7 +325,7 @@ function createEmptyProject(defaultCategory: string): ProjectItem {
     context: 'SINTRA STUDIO',
     lead: '',
     image: '',
-    gallery: ['', '', ''],
+    gallery: [],
     steps: [
       { label: 'Material', text: '' },
       { label: 'Form', text: '' },
@@ -342,6 +343,7 @@ const EMPTY_JOURNAL: JournalEntry = {
   title: '',
   subtitle: '',
   image: '',
+  gallery: [],
   creditLabel: '',
   creditValue: '',
   secondaryLabel: '',
@@ -847,7 +849,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
         : {}),
     };
 
-    setCategoryDraft({ ...cat, translations });
+    setCategoryDraft({
+      ...cat,
+      imageOrientation:
+        cat.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical',
+      translations,
+    });
     window.requestAnimationFrame(() => {
       categoryFormRef.current?.scrollIntoView({
         behavior: 'smooth',
@@ -903,6 +910,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
         method: isEdit ? 'PUT' : 'POST',
         body: JSON.stringify({
           ...categoryDraft,
+          imageOrientation:
+            categoryDraft.imageOrientation === 'horizontal'
+              ? 'horizontal'
+              : 'vertical',
           ...(isEdit ? { id: editingCategoryId } : {}),
           translations:
             Object.keys(cleanedTranslations).length > 0
@@ -1012,7 +1023,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
     setWorkDraft({
       ...work,
-      gallery: [...work.gallery] as [string, string, string],
+      gallery: Array.isArray(work.gallery) ? [...work.gallery] : [],
       steps: [
         { ...work.steps[0] },
         { ...work.steps[1] },
@@ -1087,14 +1098,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
       const endpoint = isEdit
         ? `/api/admin/projects/${encodeURIComponent(editingWorkId)}`
         : '/api/admin/projects';
-      const primary = workDraft.image.trim();
+      const cleanedGallery = (workDraft.gallery ?? [])
+        .map((url) => url.trim())
+        .filter(Boolean);
       const payload = {
         ...workDraft,
-        gallery: [
-          workDraft.gallery[0].trim() || primary,
-          workDraft.gallery[1].trim() || primary,
-          workDraft.gallery[2].trim() || primary,
-        ],
+        gallery: cleanedGallery,
         translations:
           Object.keys(cleanedTranslations).length > 0
             ? cleanedTranslations
@@ -1186,7 +1195,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
       ...(deLoc ? { de: deLoc } : {}),
     };
 
-    setJournalDraft({ ...entry, translations });
+    setJournalDraft({
+      ...entry,
+      gallery: Array.isArray(entry.gallery) ? [...entry.gallery] : [],
+      translations,
+    });
     setIntroText(entry.introParagraphs.join('\n\n'));
     setDetailsText(entry.details.join('\n'));
     setJournalIntroLangText({
@@ -1280,8 +1293,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
         .map((s) => s.trim())
         .filter(Boolean);
 
+      const cleanedGallery = (journalDraft.gallery ?? [])
+        .map((url) => url.trim())
+        .filter(Boolean);
+
       const payload: JournalEntry = {
         ...journalDraft,
+        gallery: cleanedGallery,
         introParagraphs,
         details,
         translations:
@@ -2314,11 +2332,18 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       <img
                         src={cat.image}
                         alt={cat.title}
-                        className="w-14 h-20 object-cover border border-black/15 shrink-0"
+                        className={
+                          cat.imageOrientation === 'horizontal'
+                            ? 'w-20 h-12 object-cover border border-black/15 shrink-0'
+                            : 'w-14 h-20 object-cover border border-black/15 shrink-0'
+                        }
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-                          {cat.code} · ID: {cat.id}
+                          {cat.code} · ID: {cat.id} ·{' '}
+                          {cat.imageOrientation === 'horizontal'
+                            ? 'HORIZONTAL'
+                            : 'VERTICAL'}
                         </span>
                         <h3 className="text-[18px] font-normal text-black truncate">
                           {cat.title}
@@ -2615,15 +2640,76 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </>
               )}
 
+              <div className="space-y-2 pt-2 border-t border-black/15">
+                <span className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
+                  COVER PHOTO FORMAT *
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        value: 'vertical',
+                        label: 'VERTICAL (3:4)',
+                        hint: 'Portrait editorial frame',
+                      },
+                      {
+                        value: 'horizontal',
+                        label: 'HORIZONTAL (16:10)',
+                        hint: 'Compact corner frame beside text',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active =
+                      (categoryDraft.imageOrientation ?? 'vertical') === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setCategoryDraft((d) => ({
+                            ...d,
+                            imageOrientation: opt.value,
+                          }))
+                        }
+                        className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-black text-white border-black'
+                            : 'bg-white text-black border-black/25 hover:border-black'
+                        }`}
+                      >
+                        <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
+                          {opt.label}
+                        </span>
+                        <span
+                          className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
+                            active ? 'text-white/75' : 'text-[#666666]'
+                          }`}
+                        >
+                          {opt.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <ImageField
-                label="CATEGORY VERTICAL THUMBNAIL (3:4) *"
+                label={
+                  categoryDraft.imageOrientation === 'horizontal'
+                    ? 'CATEGORY HORIZONTAL COVER (16:10) *'
+                    : 'CATEGORY VERTICAL THUMBNAIL (3:4) *'
+                }
                 value={categoryDraft.image}
                 onChange={(url) =>
                   setCategoryDraft((d) => ({ ...d, image: url }))
                 }
                 onUploadFile={handleUploadImage}
                 cloudinaryConfigured={cloudinaryConfigured}
-                previewAspect="aspect-[3/4] max-w-[180px]"
+                previewAspect={
+                  categoryDraft.imageOrientation === 'horizontal'
+                    ? 'aspect-[16/10] max-w-[280px]'
+                    : 'aspect-[3/4] max-w-[180px]'
+                }
               />
 
               <button
@@ -3132,29 +3218,119 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 cloudinaryConfigured={cloudinaryConfigured}
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-black/15">
-                {([0, 1, 2] as const).map((idx) => (
-                  <ImageField
-                    key={idx}
-                    label={`GALLERY PHOTO ${idx + 1}`}
-                    value={workDraft.gallery[idx] ?? ''}
-                    onChange={(url) =>
-                      setWorkDraft((d) => {
-                        const next: [string, string, string] = [...d.gallery] as [
-                          string,
-                          string,
-                          string,
-                        ];
-                        next[idx] = url;
-                        return { ...d, gallery: next };
-                      })
+              <div className="space-y-4 pt-3 border-t border-black/15">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                      GALLERY PHOTOGRAPHS ({workDraft.gallery.length})
+                    </span>
+                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                      Add as many detail and installation views as needed.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWorkDraft((d) => ({
+                        ...d,
+                        gallery: [...d.gallery, ''],
+                      }))
                     }
-                    onUploadFile={handleUploadImage}
-                    cloudinaryConfigured={cloudinaryConfigured}
-                    previewAspect="aspect-[4/3]"
-                    allowClear
-                  />
-                ))}
+                    className="inline-flex items-center gap-1.5 border border-black px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>ADD GALLERY PHOTO</span>
+                  </button>
+                </div>
+
+                {workDraft.gallery.length === 0 ? (
+                  <div className="border border-dashed border-black/20 p-4 text-[12px] text-[#666666] font-mono uppercase tracking-[0.08em]">
+                    No additional gallery photos yet — click ADD GALLERY PHOTO to add views.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {workDraft.gallery.map((imgUrl, idx) => (
+                      <div
+                        key={`work-gallery-${idx}`}
+                        className="border border-black/15 p-3.5 bg-[#fafafa] space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/10">
+                          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                            PHOTO {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setWorkDraft((d) => {
+                                  if (idx === 0) return d;
+                                  const next = [...d.gallery];
+                                  [next[idx - 1], next[idx]] = [
+                                    next[idx],
+                                    next[idx - 1],
+                                  ];
+                                  return { ...d, gallery: next };
+                                })
+                              }
+                              aria-label={`Move gallery photo ${idx + 1} earlier`}
+                              className="p-1 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx >= workDraft.gallery.length - 1}
+                              onClick={() =>
+                                setWorkDraft((d) => {
+                                  if (idx >= d.gallery.length - 1) return d;
+                                  const next = [...d.gallery];
+                                  [next[idx + 1], next[idx]] = [
+                                    next[idx],
+                                    next[idx + 1],
+                                  ];
+                                  return { ...d, gallery: next };
+                                })
+                              }
+                              aria-label={`Move gallery photo ${idx + 1} later`}
+                              className="p-1 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWorkDraft((d) => ({
+                                  ...d,
+                                  gallery: d.gallery.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              aria-label={`Remove gallery photo ${idx + 1}`}
+                              className="p-1 border border-black/20 bg-white text-red-700 hover:border-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <ImageField
+                          label={`GALLERY PHOTO ${String(idx + 1).padStart(2, '0')}`}
+                          value={imgUrl}
+                          onChange={(url) =>
+                            setWorkDraft((d) => {
+                              const next = [...d.gallery];
+                              next[idx] = url;
+                              return { ...d, gallery: next };
+                            })
+                          }
+                          onUploadFile={handleUploadImage}
+                          cloudinaryConfigured={cloudinaryConfigured}
+                          previewAspect="aspect-[4/3]"
+                          allowClear
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-4 pt-2 border-t border-black/15">
@@ -3640,6 +3816,123 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 onUploadFile={handleUploadImage}
                 cloudinaryConfigured={cloudinaryConfigured}
               />
+
+              <div className="space-y-4 pt-3 border-t border-black/15">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                      ADDITIONAL JOURNAL PHOTOS ({(journalDraft.gallery ?? []).length})
+                    </span>
+                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                      Add extra exhibition views, catalogue spreads, or installation photographs.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJournalDraft((d) => ({
+                        ...d,
+                        gallery: [...(d.gallery ?? []), ''],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 border border-black px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>ADD PHOTO</span>
+                  </button>
+                </div>
+
+                {(journalDraft.gallery ?? []).length === 0 ? (
+                  <div className="border border-dashed border-black/20 p-4 text-[12px] text-[#666666] font-mono uppercase tracking-[0.08em]">
+                    Single cover photo only — click ADD PHOTO to attach additional images.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {(journalDraft.gallery ?? []).map((imgUrl, idx) => (
+                      <div
+                        key={`journal-gallery-${idx}`}
+                        className="border border-black/15 p-3.5 bg-[#fafafa] space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/10">
+                          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                            PHOTO {String(idx + 2).padStart(2, '0')}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setJournalDraft((d) => {
+                                  const list = [...(d.gallery ?? [])];
+                                  if (idx === 0) return d;
+                                  [list[idx - 1], list[idx]] = [
+                                    list[idx],
+                                    list[idx - 1],
+                                  ];
+                                  return { ...d, gallery: list };
+                                })
+                              }
+                              aria-label={`Move journal photo ${idx + 2} earlier`}
+                              className="p-1 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx >= (journalDraft.gallery ?? []).length - 1}
+                              onClick={() =>
+                                setJournalDraft((d) => {
+                                  const list = [...(d.gallery ?? [])];
+                                  if (idx >= list.length - 1) return d;
+                                  [list[idx + 1], list[idx]] = [
+                                    list[idx],
+                                    list[idx + 1],
+                                  ];
+                                  return { ...d, gallery: list };
+                                })
+                              }
+                              aria-label={`Move journal photo ${idx + 2} later`}
+                              className="p-1 border border-black/20 bg-white hover:border-black disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setJournalDraft((d) => ({
+                                  ...d,
+                                  gallery: (d.gallery ?? []).filter(
+                                    (_, i) => i !== idx,
+                                  ),
+                                }))
+                              }
+                              aria-label={`Remove journal photo ${idx + 2}`}
+                              className="p-1 border border-black/20 bg-white text-red-700 hover:border-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <ImageField
+                          label={`ADDITIONAL PHOTO ${String(idx + 1).padStart(2, '0')}`}
+                          value={imgUrl}
+                          onChange={(url) =>
+                            setJournalDraft((d) => {
+                              const next = [...(d.gallery ?? [])];
+                              next[idx] = url;
+                              return { ...d, gallery: next };
+                            })
+                          }
+                          onUploadFile={handleUploadImage}
+                          cloudinaryConfigured={cloudinaryConfigured}
+                          previewAspect="aspect-[4/3]"
+                          allowClear
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {journalLang === 'en' ? (
                 <>
