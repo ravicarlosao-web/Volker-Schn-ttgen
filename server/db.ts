@@ -322,17 +322,18 @@ async function seedBaselineToDb(
     }
   }
 
+  const statements: Array<{ sql: string; args: Array<string | number> }> = [];
   let restoredSiteSettings = 0;
 
-  const upsertSetting = async (key: string, val: string, trackStatic = false) => {
-    await db.execute({
+  const pushSetting = (key: string, val: string, trackStatic = false) => {
+    statements.push({
       sql: `INSERT INTO site_settings (key, value, updated_at)
             VALUES (?, ?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       args: [key, val, nowIso],
     });
     if (trackStatic) {
-      await db.execute({
+      statements.push({
         sql: `INSERT INTO site_settings (key, value, updated_at)
               VALUES (?, ?, ?)
               ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -354,20 +355,20 @@ async function seedBaselineToDb(
   }
 
   if (existingHeroSlides.length === 0) {
-    await upsertSetting('hero_images', JSON.stringify(HERO_IMAGES), true);
-    await upsertSetting('hero_image', HERO_IMAGE, true);
+    pushSetting('hero_images', JSON.stringify(HERO_IMAGES), true);
+    pushSetting('hero_image', HERO_IMAGE, true);
     restoredSiteSettings += 1;
   } else if (!(settingsMap.get('hero_image') ?? '').trim()) {
-    await upsertSetting('hero_image', existingHeroSlides[0], true);
+    pushSetting('hero_image', existingHeroSlides[0], true);
   }
 
   if (!(settingsMap.get('practice_image') ?? '').trim()) {
-    await upsertSetting('practice_image', PRACTICE_IMAGE, true);
+    pushSetting('practice_image', PRACTICE_IMAGE, true);
     restoredSiteSettings += 1;
   }
 
   if (!(settingsMap.get('model_image') ?? '').trim()) {
-    await upsertSetting('model_image', MODEL_IMAGE, true);
+    pushSetting('model_image', MODEL_IMAGE, true);
     restoredSiteSettings += 1;
   }
 
@@ -386,7 +387,7 @@ async function seedBaselineToDb(
     }
   }
   if (!hasValidSiteContent) {
-    await upsertSetting('site_content', JSON.stringify(createDefaultSiteContent()), true);
+    pushSetting('site_content', JSON.stringify(createDefaultSiteContent()), true);
     restoredSiteSettings += 1;
   }
 
@@ -400,7 +401,7 @@ async function seedBaselineToDb(
   if (Number(catCountRes.rows[0]?.count ?? 0) === 0) {
     for (let i = 0; i < PORTFOLIO_CATEGORIES.length; i += 1) {
       const cat = PORTFOLIO_CATEGORIES[i];
-      await db.execute({
+      statements.push({
         sql: `INSERT OR IGNORE INTO portfolio_categories (
                 id, code, title, category_line, meta_line, image, image_orientation, translations_json, sort_order, is_static_seed
               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -425,7 +426,7 @@ async function seedBaselineToDb(
   if (Number(projCountRes.rows[0]?.count ?? 0) === 0) {
     for (let i = 0; i < PROJECTS.length; i += 1) {
       const proj = PROJECTS[i];
-      await db.execute({
+      statements.push({
         sql: `INSERT OR IGNORE INTO projects (
                 id, floor, title, location, year, typology, portfolio_category,
                 category_line, medium, context, lead, image, image_orientation, gallery_json, steps_json,
@@ -461,7 +462,7 @@ async function seedBaselineToDb(
   if (Number(journalCountRes.rows[0]?.count ?? 0) === 0) {
     for (let i = 0; i < JOURNAL_ENTRIES.length; i += 1) {
       const entry = JOURNAL_ENTRIES[i];
-      await db.execute({
+      statements.push({
         sql: `INSERT OR IGNORE INTO journal_entries (
                 id, date, category, title, subtitle, image, gallery_json,
                 credit_label, credit_value, secondary_label, secondary_value,
@@ -496,6 +497,10 @@ async function seedBaselineToDb(
     restoredJournal = JOURNAL_ENTRIES.length;
   }
 
+  if (statements.length > 0) {
+    await db.batch(statements, 'write');
+  }
+
   return {
     categories: restoredCategories,
     projects: restoredProjects,
@@ -504,46 +509,70 @@ async function seedBaselineToDb(
   };
 }
 
+let autoSyncPromise: Promise<void> | null = null;
+
+async function hasAnyLiveDatabaseContent(db: Client): Promise<boolean> {
+  const [catCountRes, projCountRes, journalCountRes, settingsRes] = await Promise.all([
+    db.execute('SELECT COUNT(*) AS count FROM portfolio_categories'),
+    db.execute('SELECT COUNT(*) AS count FROM projects'),
+    db.execute('SELECT COUNT(*) AS count FROM journal_entries'),
+    db.execute(
+      `SELECT key, value FROM site_settings WHERE key IN ('hero_images', 'hero_image', 'site_content')`,
+    ),
+  ]);
+
+  const rowTotal =
+    Number(catCountRes.rows[0]?.count ?? 0) +
+    Number(projCountRes.rows[0]?.count ?? 0) +
+    Number(journalCountRes.rows[0]?.count ?? 0);
+  if (rowTotal > 0) return true;
+
+  for (const r of settingsRes.rows) {
+    const key = String(r.key ?? '');
+    const val = String(r.value ?? '').trim();
+    if (!val) continue;
+    if (key === 'hero_image' && val.length > 0) return true;
+    if (key === 'hero_images') {
+      try {
+        const parsed = JSON.parse(val) as unknown;
+        if (Array.isArray(parsed) && parsed.some((u) => typeof u === 'string' && u.trim())) {
+          return true;
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+    if (key === 'site_content') {
+      try {
+        const parsed = JSON.parse(val) as Partial<SiteContent>;
+        if (
+          parsed?.heroWordmark?.trim() ||
+          (Array.isArray(parsed?.practiceDisciplines) && parsed.practiceDisciplines.length > 0)
+        ) {
+          return true;
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+  }
+  return false;
+}
+
 async function runSchemaAndSeed(): Promise<void> {
   const db = await ensureDbClient();
-  const wiped = await isDatabaseWipedFlag(db);
-
-  if (wiped) {
-    const masterRes = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type='table'",
-    );
-    const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
-    const hasCoreTables =
-      existingNames.has('site_settings') ||
-      existingNames.has('portfolio_categories') ||
-      existingNames.has('projects') ||
-      existingNames.has('journal_entries');
-    if (!hasCoreTables) {
-      return;
-    }
-    // If content tables exist in Turso while db_wiped was marked, inspect row counts to see if DB was repopulated
-    const countChecks = await Promise.all([
-      existingNames.has('portfolio_categories')
-        ? db.execute('SELECT COUNT(*) AS count FROM portfolio_categories')
-        : Promise.resolve({ rows: [{ count: 0 }] }),
-      existingNames.has('projects')
-        ? db.execute('SELECT COUNT(*) AS count FROM projects')
-        : Promise.resolve({ rows: [{ count: 0 }] }),
-      existingNames.has('journal_entries')
-        ? db.execute('SELECT COUNT(*) AS count FROM journal_entries')
-        : Promise.resolve({ rows: [{ count: 0 }] }),
-    ]);
-    const totalRows = countChecks.reduce(
-      (sum, r) => sum + Number(r.rows[0]?.count ?? 0),
-      0,
-    );
-    if (totalRows === 0) {
-      return;
-    }
-    await setDatabaseWipedFlag(db, false);
-  }
-
   await createSchemaTables(db);
+  await setDatabaseWipedFlag(db, false);
+
+  const hasContent = await hasAnyLiveDatabaseContent(db);
+  if (!hasContent) {
+    await seedBaselineToDb(db, { markStatic: false });
+    await db.execute({
+      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [new Date().toISOString()],
+    });
+  }
 }
 
 /**
@@ -1040,14 +1069,11 @@ export async function wipeDatabaseAndDropTables(options?: {
   return inspectDatabaseTables();
 }
 
-export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
-  if (!isPersistenceEnabled()) {
-    return createEmptyPortfolioPayload();
-  }
-
-  await initDatabase();
-  const db = getDb();
-
+async function readPortfolioFromDb(db: Client): Promise<{
+  parsed: PublicPortfolioPayload;
+  settingsRows: Array<Record<string, unknown>>;
+  tablesPresent: number;
+}> {
   const masterRes = await db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'",
   );
@@ -1084,26 +1110,59 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
   ]);
 
+  const settingsRows = settingsRes.rows as Array<Record<string, unknown>>;
   const parsed = parsePortfolioRows(
-    settingsRes.rows as Array<Record<string, unknown>>,
+    settingsRows,
     catRes.rows as Array<Record<string, unknown>>,
     projRes.rows as Array<Record<string, unknown>>,
     journalRes.rows as Array<Record<string, unknown>>,
   );
 
-  const hasLiveDbContent =
+  return { parsed, settingsRows, tablesPresent };
+}
+
+export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
+  if (!isPersistenceEnabled()) {
+    return createEmptyPortfolioPayload();
+  }
+
+  await initDatabase();
+  const db = getDb();
+
+  let { parsed, settingsRows, tablesPresent } = await readPortfolioFromDb(db);
+
+  let hasLiveDbContent =
     parsed.categories.length > 0 ||
     parsed.projects.length > 0 ||
     parsed.journalEntries.length > 0 ||
     parsed.heroImages.length > 0 ||
     Boolean(parsed.siteContent.heroWordmark?.trim());
 
+  // Automatically populate & sync empty DB tables (e.g., fresh or cleared Turso DB)
+  if (!hasLiveDbContent) {
+    if (!autoSyncPromise) {
+      autoSyncPromise = synchronizeDatabaseContent()
+        .then(() => undefined)
+        .finally(() => {
+          autoSyncPromise = null;
+        });
+    }
+    await autoSyncPromise;
+    ({ parsed, settingsRows, tablesPresent } = await readPortfolioFromDb(db));
+    hasLiveDbContent =
+      parsed.categories.length > 0 ||
+      parsed.projects.length > 0 ||
+      parsed.journalEntries.length > 0 ||
+      parsed.heroImages.length > 0 ||
+      Boolean(parsed.siteContent.heroWordmark?.trim());
+  }
+
   // Self-heal wipe flag & automatically promote DB records so public frontend requires zero manual sync
   if (hasLiveDbContent) {
     if (await isDatabaseWipedFlag(db)) {
       await setDatabaseWipedFlag(db, false);
     }
-    const hasPurgedFlag = (settingsRes.rows as Array<Record<string, unknown>>).some(
+    const hasPurgedFlag = settingsRows.some(
       (r) => r.key === 'static_code_purged' && r.value === '1',
     );
     if (!hasPurgedFlag) {

@@ -590,6 +590,9 @@ function buildVerifyPayload(
 
 app.get('/api/admin/status', requireAdmin, async (_req, res) => {
   try {
+    if (isPersistenceEnabled()) {
+      await getPublicPortfolio();
+    }
     const [inspection, staticSeedSummary] = await Promise.all([
       inspectDatabaseTables(),
       getStaticSeedSummary(),

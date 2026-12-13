@@ -707,7 +707,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
     if (!token) return;
     setEnquiriesLoading(true);
     try {
-      const canPersist = await refreshAdminStatus();
+      const [canPersist] = await Promise.all([
+        refreshAdminStatus(),
+        refreshPortfolio({ silent: true }),
+      ]);
 
       if (!canPersist) {
         setEnquiries([]);
@@ -726,7 +729,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     } finally {
       setEnquiriesLoading(false);
     }
-  }, [token, adminFetch, refreshAdminStatus, notify]);
+  }, [token, adminFetch, refreshAdminStatus, refreshPortfolio, notify]);
 
   useEffect(() => {
     if (!token) return;
