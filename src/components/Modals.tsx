@@ -197,7 +197,9 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
   const { siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
   const studioLoc = siteContent.contactStudioLocation.trim();
+  const studioName = siteContent.contactStudioName.trim();
   const studioEmail = siteContent.contactEmail.trim();
+  const studioMetaLabel = [studioName, studioLoc].filter(Boolean).join(' · ');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -365,7 +367,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
 
           <div className="pt-2 flex items-center justify-between gap-4">
             <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#666666]">
-              {t.studioNote}
+              {studioMetaLabel}
             </span>
             <button
               type="submit"
@@ -387,6 +389,9 @@ export function PrivacyModal({ onClose }: { onClose: () => void }) {
   const { siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
   const studioLoc = siteContent.contactStudioLocation.trim();
+  const studioEmail = siteContent.contactEmail.trim();
+  const wordmark = siteContent.heroWordmark.trim();
+  const privacyMeta = [wordmark, studioEmail, studioLoc].filter(Boolean).join(' · ');
 
   return (
     <ModalShell
@@ -402,9 +407,11 @@ export function PrivacyModal({ onClose }: { onClose: () => void }) {
         </h3>
         <p>{t.privacyBody1}</p>
         <p>{t.privacyBody2}</p>
-        <p className="font-mono text-[11px] tracking-[0.1em] uppercase text-[#666666] pt-2">
-          {t.privacyMeta}
-        </p>
+        {privacyMeta && (
+          <p className="font-mono text-[11px] tracking-[0.1em] uppercase text-[#666666] pt-2">
+            {privacyMeta}
+          </p>
+        )}
       </div>
     </ModalShell>
   );

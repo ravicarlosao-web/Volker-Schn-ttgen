@@ -1,34 +1,36 @@
 import { createClient as createWebClient, type Client } from '@libsql/client/web';
 import crypto from 'node:crypto';
-import {
-  HERO_IMAGE,
-  HERO_IMAGES,
-  JOURNAL_ENTRIES,
-  MODEL_IMAGE,
-  PORTFOLIO_CATEGORIES,
-  PRACTICE_IMAGE,
-  PROJECTS,
-  type EnquiryItem,
-  type JournalEntry,
-  type PortfolioCategoryItem,
-  type ProjectItem,
+import type {
+  EnquiryItem,
+  JournalEntry,
+  PortfolioCategoryItem,
+  ProjectItem,
 } from '../src/data/formtectureData.ts';
 import {
-  createDefaultSiteContent,
   createEmptySiteContent,
+  type LocalizedTags,
+  type LocalizedText,
   type SiteContent,
+  type SiteDisciplineItem,
+  type SiteStatItem,
 } from '../src/data/siteContent.ts';
+import {
+  cleanEnvValue,
+  getTursoCredentials,
+  normalizeAssetUrl,
+} from './env.ts';
 
 let clientInstance: Client | null = null;
 let initPromise: Promise<void> | null = null;
 
 export function isTursoCloudConfigured(): boolean {
-  return Boolean(process.env.TURSO_DATABASE_URL?.trim());
+  return getTursoCredentials().configured;
 }
 
 export function isServerlessOrProd(): boolean {
   return (
-    Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production'
+    Boolean(cleanEnvValue(process.env.VERCEL)) ||
+    cleanEnvValue(process.env.NODE_ENV) === 'production'
   );
 }
 
@@ -55,8 +57,7 @@ async function ensureDbClient(): Promise<Client> {
   }
   if (clientInstance) return clientInstance;
 
-  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
-  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+  const { url: tursoUrl, authToken: tursoToken } = getTursoCredentials();
 
   if (tursoUrl && !tursoUrl.startsWith('file:')) {
     clientInstance = createWebClient({
@@ -79,8 +80,7 @@ export function getDb(): Client {
   }
   if (clientInstance) return clientInstance;
 
-  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
-  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+  const { url: tursoUrl, authToken: tursoToken } = getTursoCredentials();
 
   if (tursoUrl && !tursoUrl.startsWith('file:')) {
     clientInstance = createWebClient({
@@ -91,6 +91,18 @@ export function getDb(): Client {
   }
 
   throw new Error('Database client not initialized. Call initDatabase() first.');
+}
+
+export async function pingDatabase(): Promise<boolean> {
+  if (!isPersistenceEnabled()) return false;
+  try {
+    const db = await ensureDbClient();
+    await db.execute('SELECT 1');
+    return true;
+  } catch (err) {
+    console.error('[db] Database health ping failed:', err);
+    return false;
+  }
 }
 
 async function createSchemaTables(db: Client): Promise<void> {
@@ -166,12 +178,6 @@ async function createSchemaTables(db: Client): Promise<void> {
       is_static_seed INTEGER NOT NULL DEFAULT 0
     )
   `);
-
-  // Idempotent schema upgrades for existing SQLite / Turso tables
-  await upgradeExistingTablesColumns(
-    db,
-    new Set(['portfolio_categories', 'projects', 'journal_entries']),
-  );
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS _studio_meta (
@@ -299,290 +305,16 @@ function createEmptyPortfolioPayload(): PublicPortfolioPayload {
   };
 }
 
-async function seedBaselineToDb(
-  db: Client,
-  options?: { markStatic?: boolean },
-): Promise<{
-  categories: number;
-  projects: number;
-  journal: number;
-  siteSettings: number;
-}> {
-  const nowIso = new Date().toISOString();
-  const staticNum = options?.markStatic ? 1 : 0;
-  const staticFlag = options?.markStatic ? '1' : '0';
-
-  const existingSettingsRes = await db.execute(
-    `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image', 'site_content')`,
-  );
-  const settingsMap = new Map<string, string>();
-  for (const r of existingSettingsRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      settingsMap.set(r.key, r.value);
-    }
-  }
-
-  const statements: Array<{ sql: string; args: Array<string | number> }> = [];
-  let restoredSiteSettings = 0;
-
-  const pushSetting = (key: string, val: string, trackStatic = false) => {
-    statements.push({
-      sql: `INSERT INTO site_settings (key, value, updated_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [key, val, nowIso],
-    });
-    if (trackStatic) {
-      statements.push({
-        sql: `INSERT INTO site_settings (key, value, updated_at)
-              VALUES (?, ?, ?)
-              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-        args: [`${key}_is_static`, staticFlag, nowIso],
-      });
-    }
-  };
-
-  let existingHeroSlides: string[] = [];
-  try {
-    const parsed = JSON.parse(settingsMap.get('hero_images') ?? '[]') as unknown;
-    if (Array.isArray(parsed)) {
-      existingHeroSlides = parsed.filter(
-        (u): u is string => typeof u === 'string' && u.trim().length > 0,
-      );
-    }
-  } catch {
-    existingHeroSlides = [];
-  }
-
-  if (existingHeroSlides.length === 0) {
-    pushSetting('hero_images', JSON.stringify(HERO_IMAGES), true);
-    pushSetting('hero_image', HERO_IMAGE, true);
-    restoredSiteSettings += 1;
-  } else if (!(settingsMap.get('hero_image') ?? '').trim()) {
-    pushSetting('hero_image', existingHeroSlides[0], true);
-  }
-
-  if (!(settingsMap.get('practice_image') ?? '').trim()) {
-    pushSetting('practice_image', PRACTICE_IMAGE, true);
-    restoredSiteSettings += 1;
-  }
-
-  if (!(settingsMap.get('model_image') ?? '').trim()) {
-    pushSetting('model_image', MODEL_IMAGE, true);
-    restoredSiteSettings += 1;
-  }
-
-  let hasValidSiteContent = false;
-  const rawSiteContent = settingsMap.get('site_content');
-  if (rawSiteContent) {
-    try {
-      const parsed = JSON.parse(rawSiteContent) as Partial<SiteContent>;
-      hasValidSiteContent = Boolean(
-        parsed &&
-          (parsed.heroWordmark?.trim() ||
-            (Array.isArray(parsed.practiceDisciplines) && parsed.practiceDisciplines.length > 0)),
-      );
-    } catch {
-      hasValidSiteContent = false;
-    }
-  }
-  if (!hasValidSiteContent) {
-    pushSetting('site_content', JSON.stringify(createDefaultSiteContent()), true);
-    restoredSiteSettings += 1;
-  }
-
-  const [catCountRes, projCountRes, journalCountRes] = await Promise.all([
-    db.execute('SELECT COUNT(*) AS count FROM portfolio_categories'),
-    db.execute('SELECT COUNT(*) AS count FROM projects'),
-    db.execute('SELECT COUNT(*) AS count FROM journal_entries'),
-  ]);
-
-  let restoredCategories = 0;
-  if (Number(catCountRes.rows[0]?.count ?? 0) === 0) {
-    for (let i = 0; i < PORTFOLIO_CATEGORIES.length; i += 1) {
-      const cat = PORTFOLIO_CATEGORIES[i];
-      statements.push({
-        sql: `INSERT OR IGNORE INTO portfolio_categories (
-                id, code, title, category_line, meta_line, image, image_orientation, translations_json, sort_order, is_static_seed
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          cat.id,
-          cat.code,
-          cat.title,
-          cat.categoryLine,
-          cat.metaLine,
-          cat.image,
-          cat.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical',
-          JSON.stringify(cat.translations ?? {}),
-          i,
-          staticNum,
-        ],
-      });
-    }
-    restoredCategories = PORTFOLIO_CATEGORIES.length;
-  }
-
-  let restoredProjects = 0;
-  if (Number(projCountRes.rows[0]?.count ?? 0) === 0) {
-    for (let i = 0; i < PROJECTS.length; i += 1) {
-      const proj = PROJECTS[i];
-      statements.push({
-        sql: `INSERT OR IGNORE INTO projects (
-                id, floor, title, location, year, typology, portfolio_category,
-                category_line, medium, context, lead, image, image_orientation, gallery_json, steps_json,
-                translations_json, featured, sort_order, is_static_seed
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          proj.id,
-          proj.floor,
-          proj.title,
-          proj.location,
-          proj.year,
-          proj.typology,
-          proj.portfolioCategory,
-          proj.categoryLine,
-          proj.medium,
-          proj.context,
-          proj.lead,
-          proj.image,
-          proj.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
-          JSON.stringify(proj.gallery),
-          JSON.stringify(proj.steps),
-          JSON.stringify(proj.translations ?? {}),
-          proj.featured ? 1 : 0,
-          i,
-          staticNum,
-        ],
-      });
-    }
-    restoredProjects = PROJECTS.length;
-  }
-
-  let restoredJournal = 0;
-  if (Number(journalCountRes.rows[0]?.count ?? 0) === 0) {
-    for (let i = 0; i < JOURNAL_ENTRIES.length; i += 1) {
-      const entry = JOURNAL_ENTRIES[i];
-      statements.push({
-        sql: `INSERT OR IGNORE INTO journal_entries (
-                id, date, category, title, subtitle, image, gallery_json,
-                credit_label, credit_value, secondary_label, secondary_value,
-                intro_paragraphs_json, large_heading, large_heading_text,
-                sub_heading, sub_heading_text, details_json, translations_json, featured, sort_order, is_static_seed
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          entry.id,
-          entry.date,
-          entry.category,
-          entry.title,
-          entry.subtitle,
-          entry.image,
-          JSON.stringify(entry.gallery ?? []),
-          entry.creditLabel,
-          entry.creditValue,
-          entry.secondaryLabel,
-          entry.secondaryValue,
-          JSON.stringify(entry.introParagraphs),
-          entry.largeHeading,
-          entry.largeHeadingText,
-          entry.subHeading,
-          entry.subHeadingText,
-          JSON.stringify(entry.details),
-          JSON.stringify(entry.translations ?? {}),
-          entry.featured ? 1 : 0,
-          i,
-          staticNum,
-        ],
-      });
-    }
-    restoredJournal = JOURNAL_ENTRIES.length;
-  }
-
-  if (statements.length > 0) {
-    await db.batch(statements, 'write');
-  }
-
-  return {
-    categories: restoredCategories,
-    projects: restoredProjects,
-    journal: restoredJournal,
-    siteSettings: restoredSiteSettings,
-  };
-}
-
-let autoSyncPromise: Promise<void> | null = null;
-
-async function hasAnyLiveDatabaseContent(db: Client): Promise<boolean> {
-  const [catCountRes, projCountRes, journalCountRes, settingsRes] = await Promise.all([
-    db.execute('SELECT COUNT(*) AS count FROM portfolio_categories'),
-    db.execute('SELECT COUNT(*) AS count FROM projects'),
-    db.execute('SELECT COUNT(*) AS count FROM journal_entries'),
-    db.execute(
-      `SELECT key, value FROM site_settings WHERE key IN ('hero_images', 'hero_image', 'site_content')`,
-    ),
-  ]);
-
-  const rowTotal =
-    Number(catCountRes.rows[0]?.count ?? 0) +
-    Number(projCountRes.rows[0]?.count ?? 0) +
-    Number(journalCountRes.rows[0]?.count ?? 0);
-  if (rowTotal > 0) return true;
-
-  for (const r of settingsRes.rows) {
-    const key = String(r.key ?? '');
-    const val = String(r.value ?? '').trim();
-    if (!val) continue;
-    if (key === 'hero_image' && val.length > 0) return true;
-    if (key === 'hero_images') {
-      try {
-        const parsed = JSON.parse(val) as unknown;
-        if (Array.isArray(parsed) && parsed.some((u) => typeof u === 'string' && u.trim())) {
-          return true;
-        }
-      } catch {
-        // ignore invalid json
-      }
-    }
-    if (key === 'site_content') {
-      try {
-        const parsed = JSON.parse(val) as Partial<SiteContent>;
-        if (
-          parsed?.heroWordmark?.trim() ||
-          (Array.isArray(parsed?.practiceDisciplines) && parsed.practiceDisciplines.length > 0)
-        ) {
-          return true;
-        }
-      } catch {
-        // ignore invalid json
-      }
-    }
-  }
-  return false;
-}
-
-async function runSchemaAndSeed(): Promise<void> {
-  const db = await ensureDbClient();
-  await createSchemaTables(db);
-  await setDatabaseWipedFlag(db, false);
-
-  const hasContent = await hasAnyLiveDatabaseContent(db);
-  if (!hasContent) {
-    await seedBaselineToDb(db, { markStatic: false });
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [new Date().toISOString()],
-    });
-  }
-}
-
 /**
- * Memoized once-per-instance database schema & seed initializer.
- * Resets memoized promise on transient error so subsequent requests can retry.
+ * Memoized schema-only initializer (never seeds demonstrative data).
  */
 export async function initDatabase(): Promise<void> {
   if (!isPersistenceEnabled()) return;
   if (!initPromise) {
-    initPromise = runSchemaAndSeed().catch((err) => {
+    initPromise = (async () => {
+      const db = await ensureDbClient();
+      await createSchemaTables(db);
+    })().catch((err) => {
       initPromise = null;
       throw err;
     });
@@ -591,13 +323,16 @@ export async function initDatabase(): Promise<void> {
 }
 
 async function ensureTablesForWrite(): Promise<void> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  await createSchemaTables(db);
+  await upgradeExistingTablesColumns(
+    db,
+    new Set(['portfolio_categories', 'projects', 'journal_entries']),
+  );
   if (await isDatabaseWipedFlag(db)) {
     await setDatabaseWipedFlag(db, false);
-    await createSchemaTables(db);
-    initPromise = Promise.resolve();
   }
+  initPromise = Promise.resolve();
 }
 
 export interface PortfolioDataMeta {
@@ -621,6 +356,71 @@ export interface PublicPortfolioPayload {
   dataMeta?: PortfolioDataMeta;
 }
 
+function asStr(val: unknown): string {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed === 'null' || trimmed === 'undefined') return '';
+    return val;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  return '';
+}
+
+function parseStringArray(raw: unknown, normalizeUrls = false): string[] {
+  const toCleanList = (arr: unknown[]): string[] =>
+    arr
+      .map((item) => (normalizeUrls ? normalizeAssetUrl(item) : asStr(item).trim()))
+      .filter((s) => Boolean(s) && s !== 'null' && s !== 'undefined');
+
+  if (Array.isArray(raw)) {
+    return toCleanList(raw);
+  }
+  const str = asStr(raw).trim();
+  if (!str || str === 'null' || str === 'undefined') return [];
+  try {
+    const parsed = JSON.parse(str) as unknown;
+    if (Array.isArray(parsed)) {
+      return toCleanList(parsed);
+    }
+    if (normalizeUrls && typeof parsed === 'string') {
+      const normalized = normalizeAssetUrl(parsed);
+      return normalized ? [normalized] : [];
+    }
+  } catch {
+    if (normalizeUrls) {
+      const normalized = normalizeAssetUrl(str);
+      if (normalized && (normalized.startsWith('http') || normalized.startsWith('/'))) {
+        return [normalized];
+      }
+    }
+  }
+  return [];
+}
+
+function parseLocalizedTextField(raw: unknown): LocalizedText {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { en: '', pt: '', de: '' };
+  }
+  const rec = raw as Record<string, unknown>;
+  return {
+    en: asStr(rec.en),
+    pt: asStr(rec.pt),
+    de: asStr(rec.de),
+  };
+}
+
+function parseLocalizedTagsField(raw: unknown): LocalizedTags {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { en: [], pt: [], de: [] };
+  }
+  const rec = raw as Record<string, unknown>;
+  return {
+    en: parseStringArray(rec.en, false),
+    pt: parseStringArray(rec.pt, false),
+    de: parseStringArray(rec.de, false),
+  };
+}
+
 function parsePortfolioRows(
   settingsRows: Array<Record<string, unknown>>,
   catRows: Array<Record<string, unknown>>,
@@ -628,12 +428,18 @@ function parsePortfolioRows(
   journalRows: Array<Record<string, unknown>>,
 ): PublicPortfolioPayload {
   const parseTranslations = <T>(raw: unknown): T | undefined => {
-    if (typeof raw !== 'string' || !raw.trim() || raw.trim() === '{}') {
+    const str = asStr(raw).trim();
+    if (!str || str === '{}' || str === 'null') {
       return undefined;
     }
     try {
-      const parsed = JSON.parse(raw) as T;
-      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+      const parsed = JSON.parse(str) as T;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed) &&
+        Object.keys(parsed).length > 0
+      ) {
         return parsed;
       }
     } catch {
@@ -644,81 +450,75 @@ function parsePortfolioRows(
 
   const settingsMap = new Map<string, string>();
   for (const r of settingsRows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      settingsMap.set(r.key, r.value);
+    const key = asStr(r.key);
+    const value = asStr(r.value);
+    if (key) {
+      settingsMap.set(key, value);
     }
   }
 
-  const staticCodePurged = settingsMap.get('static_code_purged') !== '0';
-
-  let heroImages: string[] = [];
-  const rawHeroSlides = settingsMap.get('hero_images');
-  if (rawHeroSlides) {
-    try {
-      const parsed = JSON.parse(rawHeroSlides) as unknown;
-      if (Array.isArray(parsed)) {
-        heroImages = parsed.filter(
-          (u): u is string => typeof u === 'string' && u.trim().length > 0,
-        );
-      }
-    } catch {
-      heroImages = [];
-    }
-  }
-
-  const singleHeroSetting = (settingsMap.get('hero_image') ?? '').trim();
+  let heroImages = parseStringArray(settingsMap.get('hero_images'), true);
+  const singleHeroSetting = normalizeAssetUrl(settingsMap.get('hero_image') ?? '');
   if (heroImages.length === 0 && singleHeroSetting) {
     heroImages = [singleHeroSetting];
   }
 
   const heroImage = heroImages[0] || singleHeroSetting || '';
-  const practiceImage = settingsMap.get('practice_image') ?? '';
-  const modelImage = settingsMap.get('model_image') ?? '';
+  const practiceImage = normalizeAssetUrl(settingsMap.get('practice_image') ?? '');
+  const modelImage = normalizeAssetUrl(settingsMap.get('model_image') ?? '');
 
   let siteContent: SiteContent = createEmptySiteContent();
   const rawSiteContent = settingsMap.get('site_content');
   if (rawSiteContent) {
     try {
-      const parsed = JSON.parse(rawSiteContent) as Partial<SiteContent>;
-      if (parsed && typeof parsed === 'object') {
-        const base = createEmptySiteContent();
+      const parsed = JSON.parse(rawSiteContent) as Record<string, unknown> | null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const practiceDisciplines: SiteDisciplineItem[] = Array.isArray(
+          parsed.practiceDisciplines,
+        )
+          ? parsed.practiceDisciplines
+              .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object' && !Array.isArray(d)))
+              .map((d, idx) => ({
+                id: asStr(d.id) || `discipline-${idx + 1}`,
+                code: asStr(d.code),
+                title: parseLocalizedTextField(d.title),
+                description: parseLocalizedTextField(d.description),
+                tags: parseLocalizedTagsField(d.tags),
+              }))
+          : [];
+
+        const biographyStats: SiteStatItem[] = Array.isArray(parsed.biographyStats)
+          ? parsed.biographyStats
+              .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
+              .map((s) => {
+                const unit = asStr(s.unit);
+                return {
+                  value: asStr(s.value),
+                  ...(unit ? { unit } : {}),
+                  label: parseLocalizedTextField(s.label),
+                };
+              })
+          : [];
+
         siteContent = {
-          heroWordmark:
-            typeof parsed.heroWordmark === 'string'
-              ? parsed.heroWordmark
-              : base.heroWordmark,
-          heroRole: parsed.heroRole ?? base.heroRole,
-          heroOrigin: parsed.heroOrigin ?? base.heroOrigin,
-          practiceSubtitle: parsed.practiceSubtitle ?? base.practiceSubtitle,
-          practiceDisciplines: Array.isArray(parsed.practiceDisciplines)
-            ? parsed.practiceDisciplines
-            : base.practiceDisciplines,
-          biographySubtitle: parsed.biographySubtitle ?? base.biographySubtitle,
-          biographyStatement: parsed.biographyStatement ?? base.biographyStatement,
-          biographyVideoId:
-            typeof parsed.biographyVideoId === 'string'
-              ? parsed.biographyVideoId
-              : base.biographyVideoId,
+          heroWordmark: asStr(parsed.heroWordmark),
+          heroRole: parseLocalizedTextField(parsed.heroRole),
+          heroOrigin: parseLocalizedTextField(parsed.heroOrigin),
+          practiceSubtitle: parseLocalizedTextField(parsed.practiceSubtitle),
+          practiceDisciplines,
+          biographySubtitle: parseLocalizedTextField(parsed.biographySubtitle),
+          biographyStatement: parseLocalizedTextField(parsed.biographyStatement),
+          biographyVideoId: asStr(parsed.biographyVideoId),
           biographyVideoStart:
-            typeof parsed.biographyVideoStart === 'number'
+            typeof parsed.biographyVideoStart === 'number' &&
+            Number.isFinite(parsed.biographyVideoStart)
               ? parsed.biographyVideoStart
-              : base.biographyVideoStart,
-          biographyCaption: parsed.biographyCaption ?? base.biographyCaption,
-          biographyStats: Array.isArray(parsed.biographyStats)
-            ? parsed.biographyStats
-            : base.biographyStats,
-          contactEmail:
-            typeof parsed.contactEmail === 'string'
-              ? parsed.contactEmail
-              : base.contactEmail,
-          contactStudioName:
-            typeof parsed.contactStudioName === 'string'
-              ? parsed.contactStudioName
-              : base.contactStudioName,
-          contactStudioLocation:
-            typeof parsed.contactStudioLocation === 'string'
-              ? parsed.contactStudioLocation
-              : base.contactStudioLocation,
+              : 0,
+          biographyCaption: parseLocalizedTextField(parsed.biographyCaption),
+          biographyStats,
+          contactEmail: asStr(parsed.contactEmail),
+          contactStudioName: asStr(parsed.contactStudioName),
+          contactStudioLocation: asStr(parsed.contactStudioLocation),
         };
       }
     } catch {
@@ -731,31 +531,28 @@ function parsePortfolioRows(
       r.translations_json,
     );
     const imageOrientation =
-      String(r.image_orientation) === 'horizontal' ? 'horizontal' : 'vertical';
+      asStr(r.image_orientation) === 'horizontal' ? 'horizontal' : 'vertical';
     return {
-      id: String(r.id),
-      code: String(r.code),
-      title: String(r.title),
-      categoryLine: String(r.category_line),
-      metaLine: String(r.meta_line),
-      image: String(r.image),
+      id: asStr(r.id),
+      code: asStr(r.code),
+      title: asStr(r.title),
+      categoryLine: asStr(r.category_line),
+      metaLine: asStr(r.meta_line),
+      image: normalizeAssetUrl(r.image),
       imageOrientation,
       ...(translations ? { translations } : {}),
     };
   });
 
+  const ALLOWED_PROJECT_TYPOLOGIES = new Set<ProjectItem['typology']>([
+    'SCULPTURE',
+    'INSTALLATION',
+    'SITE & PUBLIC',
+    'SERIES',
+  ]);
+
   const projects: ProjectItem[] = projRows.map((r) => {
-    let gallery: string[] = [];
-    try {
-      const parsed = JSON.parse(String(r.gallery_json)) as unknown;
-      if (Array.isArray(parsed)) {
-        gallery = parsed
-          .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
-          .map((u) => u.trim());
-      }
-    } catch {
-      gallery = [];
-    }
+    const gallery = parseStringArray(r.gallery_json, true);
 
     let steps: ProjectItem['steps'] = [
       { label: 'Material', text: '' },
@@ -763,9 +560,16 @@ function parsePortfolioRows(
       { label: 'Context', text: '' },
     ];
     try {
-      const parsed = JSON.parse(String(r.steps_json)) as ProjectItem['steps'];
+      const parsed = JSON.parse(asStr(r.steps_json)) as unknown;
       if (Array.isArray(parsed) && parsed.length >= 3) {
-        steps = [parsed[0], parsed[1], parsed[2]];
+        const s0 = parsed[0] as Record<string, unknown> | null;
+        const s1 = parsed[1] as Record<string, unknown> | null;
+        const s2 = parsed[2] as Record<string, unknown> | null;
+        steps = [
+          { label: asStr(s0?.label) || 'Material', text: asStr(s0?.text) },
+          { label: asStr(s1?.label) || 'Form', text: asStr(s1?.text) },
+          { label: asStr(s2?.label) || 'Context', text: asStr(s2?.text) },
+        ];
       }
     } catch {
       // fallback preserved
@@ -775,79 +579,66 @@ function parsePortfolioRows(
       r.translations_json,
     );
     const imageOrientation =
-      String(r.image_orientation) === 'vertical' ? 'vertical' : 'horizontal';
+      asStr(r.image_orientation) === 'vertical' ? 'vertical' : 'horizontal';
+    const rawTypology = asStr(r.typology) as ProjectItem['typology'];
+    const typology: ProjectItem['typology'] = ALLOWED_PROJECT_TYPOLOGIES.has(
+      rawTypology,
+    )
+      ? rawTypology
+      : 'SCULPTURE';
 
     return {
-      id: String(r.id),
-      floor: String(r.floor),
-      title: String(r.title),
-      location: String(r.location),
-      year: String(r.year),
-      typology: String(r.typology) as ProjectItem['typology'],
-      portfolioCategory: String(r.portfolio_category),
-      categoryLine: String(r.category_line),
-      medium: String(r.medium),
-      context: String(r.context),
-      lead: String(r.lead),
-      image: String(r.image),
+      id: asStr(r.id),
+      floor: asStr(r.floor),
+      title: asStr(r.title),
+      location: asStr(r.location),
+      year: asStr(r.year),
+      typology,
+      portfolioCategory: asStr(r.portfolio_category),
+      categoryLine: asStr(r.category_line),
+      medium: asStr(r.medium),
+      context: asStr(r.context),
+      lead: asStr(r.lead),
+      image: normalizeAssetUrl(r.image),
       imageOrientation,
       gallery,
       steps,
-      featured: Boolean(Number(r.featured)),
+      featured: Boolean(Number(r.featured ?? 0)),
       ...(translations ? { translations } : {}),
     };
   });
 
   const journalEntries: JournalEntry[] = journalRows.map((r) => {
-    let introParagraphs: string[] = [];
-    let details: string[] = [];
-    let gallery: string[] = [];
-    try {
-      introParagraphs = JSON.parse(String(r.intro_paragraphs_json)) as string[];
-    } catch {
-      introParagraphs = [];
-    }
-    try {
-      details = JSON.parse(String(r.details_json)) as string[];
-    } catch {
-      details = [];
-    }
-    try {
-      if (typeof r.gallery_json === 'string' && r.gallery_json.trim()) {
-        const parsed = JSON.parse(r.gallery_json) as unknown;
-        if (Array.isArray(parsed)) {
-          gallery = parsed
-            .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
-            .map((u) => u.trim());
-        }
-      }
-    } catch {
-      gallery = [];
-    }
+    const introParagraphs = parseStringArray(r.intro_paragraphs_json, false);
+    const details = parseStringArray(r.details_json, false);
+    const gallery = parseStringArray(r.gallery_json, true);
 
     const translations = parseTranslations<JournalEntry['translations']>(
       r.translations_json,
     );
+    const rawCategory = asStr(r.category);
+    const category: JournalEntry['category'] =
+      rawCategory === 'PUBLICATION' ? 'PUBLICATION' : 'EXHIBITION';
 
     return {
-      id: String(r.id),
-      date: String(r.date),
-      category: String(r.category) as JournalEntry['category'],
-      title: String(r.title),
-      subtitle: String(r.subtitle),
-      image: String(r.image),
+      id: asStr(r.id),
+      date: asStr(r.date),
+      category,
+      title: asStr(r.title),
+      subtitle: asStr(r.subtitle),
+      image: normalizeAssetUrl(r.image),
       ...(gallery.length > 0 ? { gallery } : {}),
-      creditLabel: String(r.credit_label),
-      creditValue: String(r.credit_value),
-      secondaryLabel: String(r.secondary_label),
-      secondaryValue: String(r.secondary_value),
+      creditLabel: asStr(r.credit_label),
+      creditValue: asStr(r.credit_value),
+      secondaryLabel: asStr(r.secondary_label),
+      secondaryValue: asStr(r.secondary_value),
       introParagraphs,
-      largeHeading: String(r.large_heading),
-      largeHeadingText: String(r.large_heading_text),
-      subHeading: String(r.sub_heading),
-      subHeadingText: String(r.sub_heading_text),
+      largeHeading: asStr(r.large_heading),
+      largeHeadingText: asStr(r.large_heading_text),
+      subHeading: asStr(r.sub_heading),
+      subHeadingText: asStr(r.sub_heading_text),
       details,
-      featured: Boolean(Number(r.featured)),
+      featured: Boolean(Number(r.featured ?? 0)),
       ...(translations ? { translations } : {}),
     };
   });
@@ -861,7 +652,7 @@ function parsePortfolioRows(
     projects,
     journalEntries,
     siteContent,
-    staticCodePurged,
+    staticCodePurged: true,
   };
 }
 
@@ -889,21 +680,12 @@ const CONTENT_TABLES = [
 ] as const;
 
 /**
- * Inspects existing database tables and row counts WITHOUT creating or seeding missing tables.
+ * Strictly read-only inspection of database tables and content WITHOUT creating,
+ * altering, writing, or seeding any tables.
  */
 export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport> {
   if (!isPersistenceEnabled()) {
-    const emptyPortfolio: PublicPortfolioPayload = {
-      heroImage: '',
-      heroImages: [],
-      practiceImage: '',
-      modelImage: '',
-      categories: [],
-      projects: [],
-      journalEntries: [],
-      siteContent: createEmptySiteContent(),
-      staticCodePurged: true,
-    };
+    const emptyPortfolio = createEmptyPortfolioPayload();
     return {
       checkedAt: new Date().toISOString(),
       tables: CONTENT_TABLES.map((name) => ({ name, exists: false, rowCount: 0 })),
@@ -919,7 +701,6 @@ export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport>
     "SELECT name FROM sqlite_master WHERE type='table'",
   );
   const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
-  await upgradeExistingTablesColumns(db, existingNames);
 
   const settingsPromise = existingNames.has('site_settings')
     ? db.execute(
@@ -939,9 +720,7 @@ export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport>
     : Promise.resolve({ rows: [{ count: 0 }] });
 
   const catPromise = existingNames.has('portfolio_categories')
-    ? db.execute(
-        'SELECT id, code, title, category_line, meta_line, image, image_orientation, translations_json FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
-      )
+    ? db.execute('SELECT * FROM portfolio_categories ORDER BY sort_order ASC, code ASC')
     : Promise.resolve({ rows: [] as Array<Record<string, unknown>> });
 
   const projPromise = existingNames.has('projects')
@@ -1023,11 +802,11 @@ export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport>
 
   const allContentTablesExist = tables.every((t) => t.exists);
   const hasContent =
-    portfolio.heroImages.length > 0 &&
-    Boolean(portfolio.practiceImage) &&
-    Boolean(portfolio.siteContent.heroWordmark?.trim()) &&
-    portfolio.categories.length > 0 &&
-    portfolio.projects.length > 0 &&
+    portfolio.heroImages.length > 0 ||
+    Boolean(portfolio.practiceImage) ||
+    Boolean(portfolio.siteContent.heroWordmark?.trim()) ||
+    portfolio.categories.length > 0 ||
+    portfolio.projects.length > 0 ||
     portfolio.journalEntries.length > 0;
 
   return {
@@ -1042,7 +821,6 @@ export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport>
 
 /**
  * Drops all portfolio content tables and clears database records cleanly.
- * Persists the wipe flag in _studio_meta so all serverless instances stay consistent.
  */
 export async function wipeDatabaseAndDropTables(options?: {
   dropAuthCredentials?: boolean;
@@ -1071,14 +849,12 @@ export async function wipeDatabaseAndDropTables(options?: {
 
 async function readPortfolioFromDb(db: Client): Promise<{
   parsed: PublicPortfolioPayload;
-  settingsRows: Array<Record<string, unknown>>;
   tablesPresent: number;
 }> {
   const masterRes = await db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'",
   );
   const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
-  await upgradeExistingTablesColumns(db, existingNames);
 
   const tablesPresent = CONTENT_TABLES.filter((name) =>
     existingNames.has(name),
@@ -1098,9 +874,7 @@ async function readPortfolioFromDb(db: Client): Promise<{
         )
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
     existingNames.has('portfolio_categories')
-      ? db.execute(
-          'SELECT id, code, title, category_line, meta_line, image, image_orientation, translations_json FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
-        )
+      ? db.execute('SELECT * FROM portfolio_categories ORDER BY sort_order ASC, code ASC')
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
     existingNames.has('projects')
       ? db.execute('SELECT * FROM projects ORDER BY sort_order ASC, floor ASC')
@@ -1110,69 +884,31 @@ async function readPortfolioFromDb(db: Client): Promise<{
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
   ]);
 
-  const settingsRows = settingsRes.rows as Array<Record<string, unknown>>;
   const parsed = parsePortfolioRows(
-    settingsRows,
+    settingsRes.rows as Array<Record<string, unknown>>,
     catRes.rows as Array<Record<string, unknown>>,
     projRes.rows as Array<Record<string, unknown>>,
     journalRes.rows as Array<Record<string, unknown>>,
   );
 
-  return { parsed, settingsRows, tablesPresent };
+  return { parsed, tablesPresent };
 }
 
+/**
+ * Strictly read-only public portfolio loader.
+ * Never performs DDL, PRAGMAs, writes, or demonstrative seeding on read requests.
+ */
 export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   if (!isPersistenceEnabled()) {
     return createEmptyPortfolioPayload();
   }
 
-  await initDatabase();
-  const db = getDb();
-
-  let { parsed, settingsRows, tablesPresent } = await readPortfolioFromDb(db);
-
-  let hasLiveDbContent =
-    parsed.categories.length > 0 ||
-    parsed.projects.length > 0 ||
-    parsed.journalEntries.length > 0 ||
-    parsed.heroImages.length > 0 ||
-    Boolean(parsed.siteContent.heroWordmark?.trim());
-
-  // Automatically populate & sync empty DB tables (e.g., fresh or cleared Turso DB)
-  if (!hasLiveDbContent) {
-    if (!autoSyncPromise) {
-      autoSyncPromise = synchronizeDatabaseContent()
-        .then(() => undefined)
-        .finally(() => {
-          autoSyncPromise = null;
-        });
-    }
-    await autoSyncPromise;
-    ({ parsed, settingsRows, tablesPresent } = await readPortfolioFromDb(db));
-    hasLiveDbContent =
-      parsed.categories.length > 0 ||
-      parsed.projects.length > 0 ||
-      parsed.journalEntries.length > 0 ||
-      parsed.heroImages.length > 0 ||
-      Boolean(parsed.siteContent.heroWordmark?.trim());
-  }
-
-  // Self-heal wipe flag & automatically promote DB records so public frontend requires zero manual sync
-  if (hasLiveDbContent) {
-    if (await isDatabaseWipedFlag(db)) {
-      await setDatabaseWipedFlag(db, false);
-    }
-    const hasPurgedFlag = settingsRows.some(
-      (r) => r.key === 'static_code_purged' && r.value === '1',
-    );
-    if (!hasPurgedFlag) {
-      await promoteSurvivingDatabaseRecords();
-    }
-    parsed.staticCodePurged = true;
-  }
+  const db = await ensureDbClient();
+  const { parsed, tablesPresent } = await readPortfolioFromDb(db);
 
   return {
     ...parsed,
+    staticCodePurged: true,
     dataMeta: {
       source: isTursoCloudConfigured() ? 'turso' : 'sqlite',
       dbConnected: true,
@@ -1186,12 +922,10 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
 export async function updateSiteImageSetting(
   key: 'hero_image' | 'hero_images' | 'practice_image' | 'model_image',
   url: string,
-  options?: { markStatic?: boolean },
 ): Promise<void> {
   await ensureTablesForWrite();
   const db = getDb();
   const nowIso = new Date().toISOString();
-  const staticVal = options?.markStatic ? '1' : '0';
   await Promise.all([
     db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at)
@@ -1201,21 +935,18 @@ export async function updateSiteImageSetting(
     }),
     db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at)
-            VALUES (?, ?, ?)
+            VALUES (?, '0', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [`${key}_is_static`, staticVal, nowIso],
+      args: [`${key}_is_static`, nowIso],
     }),
   ]);
 }
 
-export async function updateHeroImagesSetting(
-  urls: string[],
-  options?: { markStatic?: boolean },
-): Promise<void> {
-  const cleaned = urls.map((u) => u.trim()).filter(Boolean);
+export async function updateHeroImagesSetting(urls: string[]): Promise<void> {
+  const cleaned = urls.map((u) => normalizeAssetUrl(u)).filter(Boolean);
   await Promise.all([
-    updateSiteImageSetting('hero_images', JSON.stringify(cleaned), options),
-    updateSiteImageSetting('hero_image', cleaned[0] || '', options),
+    updateSiteImageSetting('hero_images', JSON.stringify(cleaned)),
+    updateSiteImageSetting('hero_image', cleaned[0] || ''),
   ]);
 }
 
@@ -1223,14 +954,10 @@ export async function updateHeroImageSetting(url: string): Promise<void> {
   await updateHeroImagesSetting([url]);
 }
 
-export async function updateSiteContentSetting(
-  content: SiteContent,
-  options?: { markStatic?: boolean },
-): Promise<void> {
+export async function updateSiteContentSetting(content: SiteContent): Promise<void> {
   await ensureTablesForWrite();
   const db = getDb();
   const nowIso = new Date().toISOString();
-  const staticVal = options?.markStatic ? '1' : '0';
   await Promise.all([
     db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at)
@@ -1240,9 +967,9 @@ export async function updateSiteContentSetting(
     }),
     db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at)
-            VALUES ('site_content_is_static', ?, ?)
+            VALUES ('site_content_is_static', '0', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [staticVal, nowIso],
+      args: [nowIso],
     }),
   ]);
 }
@@ -1259,22 +986,19 @@ export interface StaticSeedSummary {
 export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
   if (!isPersistenceEnabled()) {
     return {
-      staticCodePurged: false,
-      categoriesStaticCount: PORTFOLIO_CATEGORIES.length,
-      projectsStaticCount: PROJECTS.length,
-      journalStaticCount: JOURNAL_ENTRIES.length,
-      siteSettingsStaticCount: 5,
-      totalStaticRecords:
-        PORTFOLIO_CATEGORIES.length + PROJECTS.length + JOURNAL_ENTRIES.length + 5,
+      staticCodePurged: true,
+      categoriesStaticCount: 0,
+      projectsStaticCount: 0,
+      journalStaticCount: 0,
+      siteSettingsStaticCount: 0,
+      totalStaticRecords: 0,
     };
   }
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
   const masterRes = await db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'",
   );
   const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
-  await upgradeExistingTablesColumns(db, existingNames);
 
   const [catRes, projRes, journalRes, settingsRes] = await Promise.all([
     existingNames.has('portfolio_categories')
@@ -1289,7 +1013,6 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
     existingNames.has('site_settings')
       ? db.execute(
           `SELECT key, value FROM site_settings WHERE key IN (
-            'static_code_purged',
             'hero_image_is_static',
             'hero_images_is_static',
             'practice_image_is_static',
@@ -1298,12 +1021,18 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
           )`,
         )
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
+  ]).catch(() => [
+    { rows: [{ count: 0 }] },
+    { rows: [{ count: 0 }] },
+    { rows: [{ count: 0 }] },
+    { rows: [] as Array<Record<string, unknown>> },
   ]);
+
   const map = new Map<string, string>();
   for (const r of settingsRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      map.set(r.key, r.value);
-    }
+    const key = asStr(r.key);
+    const val = asStr(r.value);
+    if (key) map.set(key, val);
   }
   const categoriesStaticCount = Number(catRes.rows[0]?.count ?? 0);
   const projectsStaticCount = Number(projRes.rows[0]?.count ?? 0);
@@ -1317,7 +1046,7 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
   ].filter((k) => map.get(k) === '1').length;
 
   return {
-    staticCodePurged: map.get('static_code_purged') === '1',
+    staticCodePurged: true,
     categoriesStaticCount,
     projectsStaticCount,
     journalStaticCount,
@@ -1352,87 +1081,13 @@ export interface DatabaseSyncResult {
 }
 
 /**
- * Sends, persists, and promotes all studio content (categories, artworks, journal,
- * site imagery, site copy, and EN/PT/DE translations) directly into the database
- * as DB-owned records (is_static_seed = 0, *_is_static = '0'), and sets
- * static_code_purged = '1' so no static code fallbacks are needed at runtime.
- *
- * - If a table already contains records, existing DB edits & deletions are preserved,
- *   and is_static_seed is promoted to 0.
- * - If a table or setting is currently empty (e.g. fresh DB or previously wiped),
- *   the studio baseline records are written directly into DB as is_static_seed = 0.
+ * Ensures schema tables exist and promotes all surviving DB records to DB-owned status
+ * (is_static_seed = 0) without ever inserting demonstrative records.
  */
 export async function synchronizeDatabaseContent(): Promise<DatabaseSyncResult> {
-  initPromise = null;
-  const db = await ensureDbClient();
-  await setDatabaseWipedFlag(db, false);
-  await createSchemaTables(db);
-
+  await ensureTablesForWrite();
+  const db = getDb();
   const nowIso = new Date().toISOString();
-  const restoredFromEmpty = await seedBaselineToDb(db, { markStatic: false });
-
-  // Backfill empty translations_json / gallery_json on any existing rows matching baseline records
-  const baselineCatsById = new Map(PORTFOLIO_CATEGORIES.map((c) => [c.id, c]));
-  const baselineProjsById = new Map(PROJECTS.map((p) => [p.id, p]));
-  const baselineJournalById = new Map(JOURNAL_ENTRIES.map((j) => [j.id, j]));
-
-  const [existingCatRows, existingProjRows, existingJournalRows] = await Promise.all([
-    db.execute('SELECT id, translations_json FROM portfolio_categories'),
-    db.execute('SELECT id, translations_json, gallery_json FROM projects'),
-    db.execute('SELECT id, translations_json, gallery_json FROM journal_entries'),
-  ]);
-
-  for (const row of existingCatRows.rows) {
-    const id = String(row.id);
-    const tRaw = String(row.translations_json ?? '').trim();
-    const base = baselineCatsById.get(id);
-    if (base?.translations && (!tRaw || tRaw === '{}')) {
-      await db.execute({
-        sql: 'UPDATE portfolio_categories SET translations_json = ? WHERE id = ?',
-        args: [JSON.stringify(base.translations), id],
-      });
-    }
-  }
-
-  for (const row of existingProjRows.rows) {
-    const id = String(row.id);
-    const tRaw = String(row.translations_json ?? '').trim();
-    const gRaw = String(row.gallery_json ?? '').trim();
-    const base = baselineProjsById.get(id);
-    if (!base) continue;
-    if (base.translations && (!tRaw || tRaw === '{}')) {
-      await db.execute({
-        sql: 'UPDATE projects SET translations_json = ? WHERE id = ?',
-        args: [JSON.stringify(base.translations), id],
-      });
-    }
-    if (base.gallery.length > 0 && (!gRaw || gRaw === '[]')) {
-      await db.execute({
-        sql: 'UPDATE projects SET gallery_json = ? WHERE id = ?',
-        args: [JSON.stringify(base.gallery), id],
-      });
-    }
-  }
-
-  for (const row of existingJournalRows.rows) {
-    const id = String(row.id);
-    const tRaw = String(row.translations_json ?? '').trim();
-    const gRaw = String(row.gallery_json ?? '').trim();
-    const base = baselineJournalById.get(id);
-    if (!base) continue;
-    if (base.translations && (!tRaw || tRaw === '{}')) {
-      await db.execute({
-        sql: 'UPDATE journal_entries SET translations_json = ? WHERE id = ?',
-        args: [JSON.stringify(base.translations), id],
-      });
-    }
-    if (base.gallery && base.gallery.length > 0 && (!gRaw || gRaw === '[]')) {
-      await db.execute({
-        sql: 'UPDATE journal_entries SET gallery_json = ? WHERE id = ?',
-        args: [JSON.stringify(base.gallery), id],
-      });
-    }
-  }
 
   const [catPromote, projPromote, journalPromote] = await Promise.all([
     db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed != 0'),
@@ -1476,7 +1131,12 @@ export async function synchronizeDatabaseContent(): Promise<DatabaseSyncResult> 
       journal: journalPromote.rowsAffected,
       siteSettings: siteSettingsSynced,
     },
-    restoredFromEmpty,
+    restoredFromEmpty: {
+      categories: 0,
+      projects: 0,
+      journal: 0,
+      siteSettings: 0,
+    },
     totals: {
       categories: Number(catTotalRes.rows[0]?.count ?? 0),
       projects: Number(projTotalRes.rows[0]?.count ?? 0),
@@ -1501,26 +1161,11 @@ export async function purgeStaticCodeAndSync(options?: {
     journal: number;
   };
 }> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
-  const masterRes = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table'",
-  );
-  const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
-  if (
-    !existingNames.has('site_settings') ||
-    !existingNames.has('portfolio_categories') ||
-    !existingNames.has('projects') ||
-    !existingNames.has('journal_entries')
-  ) {
-    await createSchemaTables(db);
-  } else {
-    await upgradeExistingTablesColumns(db, existingNames);
-  }
   const nowIso = new Date().toISOString();
 
-  // Only delete untouched static seed rows that still point exclusively to built-in local assets
-  // and have NOT been migrated to Cloudinary or custom remote URLs.
+  // Delete legacy seed rows that still point exclusively to old local assets
   const [delCats, delProjs, delJournal] = await Promise.all([
     db.execute(
       `DELETE FROM portfolio_categories
@@ -1546,14 +1191,12 @@ export async function purgeStaticCodeAndSync(options?: {
     ),
   ]);
 
-  // Promote any remaining rows containing remote/Cloudinary URLs so they are marked DB-owned
   await Promise.all([
     db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed = 1'),
     db.execute('UPDATE projects SET is_static_seed = 0 WHERE is_static_seed = 1'),
     db.execute('UPDATE journal_entries SET is_static_seed = 0 WHERE is_static_seed = 1'),
   ]);
 
-  // If any user-owned project points to a purged category, reassign it if any DB category remains
   const remainingCatsRes = await db.execute(
     'SELECT id FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
   );
@@ -1571,7 +1214,6 @@ export async function purgeStaticCodeAndSync(options?: {
     }
   }
 
-  // Clear ONLY untouched local-asset static site_settings values; NEVER wipe Cloudinary or HTTPS URLs
   const flagRes = await db.execute(
     `SELECT key, value FROM site_settings WHERE key IN (
       'hero_image',
@@ -1588,9 +1230,9 @@ export async function purgeStaticCodeAndSync(options?: {
   );
   const flags = new Map<string, string>();
   for (const r of flagRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      flags.set(r.key, r.value);
-    }
+    const key = asStr(r.key);
+    const val = asStr(r.value);
+    if (key) flags.set(key, val);
   }
 
   const hasRemoteUrl = (raw: string | undefined): boolean =>
@@ -1687,20 +1329,11 @@ export async function purgeStaticCodeAndSync(options?: {
     });
   }
 
-  // Permanently mark static code as purged so runSchemaAndSeed never re-seeds
-  for (const key of [
-    'static_code_purged',
-    'seeded_categories_v1',
-    'seeded_projects_v1',
-    'seeded_journal_v1',
-    'upgraded_static_seed_v1',
-  ]) {
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [key, nowIso],
-    });
-  }
+  await db.execute({
+    sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [nowIso],
+  });
 
   return {
     staticCodePurged: true,
@@ -1718,12 +1351,8 @@ export async function purgeStaticCodeAndSync(options?: {
   };
 }
 
-/**
- * Promotes all surviving records currently in the database to DB-owned status
- * without re-inserting deleted demonstrative records into empty tables.
- */
 export async function promoteSurvivingDatabaseRecords(): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const nowIso = new Date().toISOString();
 
@@ -1747,19 +1376,11 @@ export async function promoteSurvivingDatabaseRecords(): Promise<void> {
     });
   }
 
-  for (const key of [
-    'static_code_purged',
-    'seeded_categories_v1',
-    'seeded_projects_v1',
-    'seeded_journal_v1',
-    'upgraded_static_seed_v1',
-  ]) {
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [key, nowIso],
-    });
-  }
+  await db.execute({
+    sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [nowIso],
+  });
 }
 
 export async function syncAllToDatabase(payload: {
@@ -1772,7 +1393,7 @@ export async function syncAllToDatabase(payload: {
   journalEntries: JournalEntry[];
   siteContent?: SiteContent;
 }): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const nowIso = new Date().toISOString();
 
@@ -1781,30 +1402,20 @@ export async function syncAllToDatabase(payload: {
   );
   const existingSettings = new Map<string, string>();
   for (const r of existingSettingsRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      existingSettings.set(r.key, r.value);
-    }
+    const key = asStr(r.key);
+    const val = asStr(r.value);
+    if (key) existingSettings.set(key, val);
   }
 
   const incomingHeroImages =
     payload.heroImages && payload.heroImages.length > 0
-      ? payload.heroImages.map((u) => u.trim()).filter(Boolean)
-      : payload.heroImage.trim()
-        ? [payload.heroImage.trim()]
+      ? payload.heroImages.map((u) => normalizeAssetUrl(u)).filter(Boolean)
+      : normalizeAssetUrl(payload.heroImage)
+        ? [normalizeAssetUrl(payload.heroImage)]
         : [];
 
-  let existingHeroSlides: string[] = [];
-  try {
-    const parsed = JSON.parse(existingSettings.get('hero_images') ?? '[]') as unknown;
-    if (Array.isArray(parsed)) {
-      existingHeroSlides = parsed.filter(
-        (u): u is string => typeof u === 'string' && u.trim().length > 0,
-      );
-    }
-  } catch {
-    existingHeroSlides = [];
-  }
-  const existingSingleHero = (existingSettings.get('hero_image') ?? '').trim();
+  const existingHeroSlides = parseStringArray(existingSettings.get('hero_images'), true);
+  const existingSingleHero = normalizeAssetUrl(existingSettings.get('hero_image') ?? '');
   const resolvedHeroImages =
     incomingHeroImages.length > 0
       ? incomingHeroImages
@@ -1815,9 +1426,11 @@ export async function syncAllToDatabase(payload: {
           : [];
 
   const resolvedPracticeImage =
-    payload.practiceImage.trim() || (existingSettings.get('practice_image') ?? '').trim();
+    normalizeAssetUrl(payload.practiceImage) ||
+    normalizeAssetUrl(existingSettings.get('practice_image') ?? '');
   const resolvedModelImage =
-    payload.modelImage.trim() || (existingSettings.get('model_image') ?? '').trim();
+    normalizeAssetUrl(payload.modelImage) ||
+    normalizeAssetUrl(existingSettings.get('model_image') ?? '');
 
   await Promise.all([
     ...(resolvedHeroImages.length > 0
@@ -1855,10 +1468,6 @@ export interface ReplaceAssetUrlsResult {
   updatedJournal: number;
 }
 
-/**
- * Atomically swaps local/external image URLs for verified Cloudinary URLs
- * across site_settings, categories, projects, and journal entries in one db.batch().
- */
 export async function replaceAssetUrlsInDatabase(
   urlMap: Record<string, string>,
 ): Promise<ReplaceAssetUrlsResult> {
@@ -1875,11 +1484,11 @@ export async function replaceAssetUrlsInDatabase(
   }
 
   const lookup = new Map<string, string>(
-    entries.map(([src, dst]) => [src.trim(), dst.trim()]),
+    entries.map(([src, dst]) => [src.trim(), normalizeAssetUrl(dst.trim())]),
   );
   const mapUrl = (raw: string): string => {
     const trimmed = raw.trim();
-    return lookup.get(trimmed) ?? raw;
+    return lookup.get(trimmed) ?? lookup.get(normalizeAssetUrl(trimmed)) ?? raw;
   };
 
   const db = await ensureDbClient();
@@ -1908,9 +1517,9 @@ export async function replaceAssetUrlsInDatabase(
 
   const settings = new Map<string, string>();
   for (const r of settingsRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      settings.set(r.key, r.value);
-    }
+    const key = asStr(r.key);
+    const val = asStr(r.value);
+    if (key) settings.set(key, val);
   }
 
   const statements: Array<{ sql: string; args: Array<string | number> }> = [];
@@ -1925,22 +1534,8 @@ export async function replaceAssetUrlsInDatabase(
     args: [key, value, nowIso] as Array<string | number>,
   });
 
-  // 1. Hero slides + primary hero image
-  let heroSlides: string[] = [];
-  const rawHeroSlides = settings.get('hero_images') ?? '';
-  if (rawHeroSlides) {
-    try {
-      const parsed = JSON.parse(rawHeroSlides) as unknown;
-      if (Array.isArray(parsed)) {
-        heroSlides = parsed.filter(
-          (u): u is string => typeof u === 'string' && u.trim().length > 0,
-        );
-      }
-    } catch {
-      heroSlides = [];
-    }
-  }
-  const singleHero = (settings.get('hero_image') ?? '').trim();
+  let heroSlides = parseStringArray(settings.get('hero_images'), false);
+  const singleHero = asStr(settings.get('hero_image')).trim();
   if (heroSlides.length === 0 && singleHero) {
     heroSlides = [singleHero];
   }
@@ -1960,8 +1555,7 @@ export async function replaceAssetUrlsInDatabase(
     updatedSettings += 1;
   }
 
-  // 2. Practice & studio model image
-  const practiceImg = (settings.get('practice_image') ?? '').trim();
+  const practiceImg = asStr(settings.get('practice_image')).trim();
   const mappedPractice = practiceImg ? mapUrl(practiceImg) : '';
   if (practiceImg && mappedPractice !== practiceImg) {
     statements.push(
@@ -1971,7 +1565,7 @@ export async function replaceAssetUrlsInDatabase(
     updatedSettings += 1;
   }
 
-  const modelImg = (settings.get('model_image') ?? '').trim();
+  const modelImg = asStr(settings.get('model_image')).trim();
   const mappedModel = modelImg ? mapUrl(modelImg) : '';
   if (modelImg && mappedModel !== modelImg) {
     statements.push(
@@ -1981,10 +1575,9 @@ export async function replaceAssetUrlsInDatabase(
     updatedSettings += 1;
   }
 
-  // 3. Portfolio categories
   for (const row of catsRes.rows) {
-    const id = String(row.id);
-    const img = String(row.image ?? '');
+    const id = asStr(row.id);
+    const img = asStr(row.image);
     const nextImg = mapUrl(img);
     if (nextImg !== img) {
       statements.push({
@@ -1995,22 +1588,11 @@ export async function replaceAssetUrlsInDatabase(
     }
   }
 
-  // 4. Projects (cover + gallery)
   for (const row of projsRes.rows) {
-    const id = String(row.id);
-    const img = String(row.image ?? '');
+    const id = asStr(row.id);
+    const img = asStr(row.image);
     const nextImg = mapUrl(img);
-    let gallery: string[] = [];
-    try {
-      const parsed = JSON.parse(String(row.gallery_json ?? '[]')) as unknown;
-      if (Array.isArray(parsed)) {
-        gallery = parsed.filter(
-          (u): u is string => typeof u === 'string' && u.trim().length > 0,
-        );
-      }
-    } catch {
-      gallery = [];
-    }
+    const gallery = parseStringArray(row.gallery_json, false);
     const nextGallery = gallery.map(mapUrl);
     const galleryChanged = nextGallery.some((u, i) => u !== gallery[i]);
 
@@ -2023,22 +1605,11 @@ export async function replaceAssetUrlsInDatabase(
     }
   }
 
-  // 5. Journal entries (cover + gallery)
   for (const row of journalsRes.rows) {
-    const id = String(row.id);
-    const img = String(row.image ?? '');
+    const id = asStr(row.id);
+    const img = asStr(row.image);
     const nextImg = mapUrl(img);
-    let gallery: string[] = [];
-    try {
-      const parsed = JSON.parse(String(row.gallery_json ?? '[]')) as unknown;
-      if (Array.isArray(parsed)) {
-        gallery = parsed.filter(
-          (u): u is string => typeof u === 'string' && u.trim().length > 0,
-        );
-      }
-    } catch {
-      gallery = [];
-    }
+    const gallery = parseStringArray(row.gallery_json, false);
     const nextGallery = gallery.map(mapUrl);
     const galleryChanged = nextGallery.some((u, i) => u !== gallery[i]);
 
@@ -2105,7 +1676,7 @@ export async function saveCategory(
       category.title,
       category.categoryLine,
       category.metaLine,
-      category.image,
+      normalizeAssetUrl(category.image),
       orientation,
       JSON.stringify(category.translations ?? {}),
       order,
@@ -2114,8 +1685,11 @@ export async function saveCategory(
 }
 
 export async function categoryExists(id: string): Promise<boolean> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='portfolio_categories'",
+  );
+  if (tableCheck.rows.length === 0) return false;
   const res = await db.execute({
     sql: 'SELECT 1 FROM portfolio_categories WHERE id = ? LIMIT 1',
     args: [id],
@@ -2124,43 +1698,41 @@ export async function categoryExists(id: string): Promise<boolean> {
 }
 
 export async function getCategoryImageUrls(id: string): Promise<string[]> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='portfolio_categories'",
+  );
+  if (tableCheck.rows.length === 0) return [];
   const res = await db.execute({
     sql: 'SELECT image FROM portfolio_categories WHERE id = ? LIMIT 1',
     args: [id],
   });
   if (res.rows.length === 0) return [];
-  const img = String(res.rows[0].image ?? '').trim();
+  const img = normalizeAssetUrl(res.rows[0].image);
   return img ? [img] : [];
 }
 
 export async function getSiteImageUrls(): Promise<string[]> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='site_settings'",
+  );
+  if (tableCheck.rows.length === 0) return [];
   const res = await db.execute(
     `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
   );
   const urls = new Set<string>();
   for (const r of res.rows) {
-    const key = String(r.key ?? '');
-    const value = String(r.value ?? '').trim();
+    const key = asStr(r.key);
+    const value = asStr(r.value).trim();
     if (!value) continue;
     if (key === 'hero_images') {
-      try {
-        const parsed = JSON.parse(value) as unknown;
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            if (typeof item === 'string' && item.trim()) {
-              urls.add(item.trim());
-            }
-          }
-        }
-      } catch {
-        // ignore invalid json
+      for (const u of parseStringArray(value, true)) {
+        urls.add(u);
       }
     } else {
-      urls.add(value);
+      const normalized = normalizeAssetUrl(value);
+      if (normalized) urls.add(normalized);
     }
   }
   return Array.from(urls);
@@ -2172,7 +1744,7 @@ export async function removeCategory(id: string): Promise<{
   reassignedTo: string | null;
   reason?: 'LAST_CATEGORY';
 }> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
 
   const existing = await db.execute({
@@ -2200,7 +1772,7 @@ export async function removeCategory(id: string): Promise<{
     args: [id],
   });
   const fallbackCategoryId =
-    nextRes.rows.length > 0 ? String(nextRes.rows[0].id) : null;
+    nextRes.rows.length > 0 ? asStr(nextRes.rows[0].id) : null;
 
   let reassignedCount = 0;
   if (fallbackCategoryId) {
@@ -2223,8 +1795,11 @@ export async function removeCategory(id: string): Promise<{
 }
 
 export async function projectExists(id: string): Promise<boolean> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='projects'",
+  );
+  if (tableCheck.rows.length === 0) return false;
   const res = await db.execute({
     sql: 'SELECT 1 FROM projects WHERE id = ? LIMIT 1',
     args: [id],
@@ -2233,27 +1808,21 @@ export async function projectExists(id: string): Promise<boolean> {
 }
 
 export async function getProjectImageUrls(id: string): Promise<string[]> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='projects'",
+  );
+  if (tableCheck.rows.length === 0) return [];
   const res = await db.execute({
     sql: 'SELECT image, gallery_json FROM projects WHERE id = ? LIMIT 1',
     args: [id],
   });
   if (res.rows.length === 0) return [];
   const urls = new Set<string>();
-  const cover = String(res.rows[0].image ?? '').trim();
+  const cover = normalizeAssetUrl(res.rows[0].image);
   if (cover) urls.add(cover);
-  try {
-    const parsed = JSON.parse(String(res.rows[0].gallery_json ?? '[]')) as unknown;
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (typeof item === 'string' && item.trim()) {
-          urls.add(item.trim());
-        }
-      }
-    }
-  } catch {
-    // ignore malformed json
+  for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
+    urls.add(item);
   }
   return Array.from(urls);
 }
@@ -2278,6 +1847,9 @@ export async function saveProject(project: ProjectItem): Promise<void> {
 
   const orientation =
     project.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
+  const normalizedGallery = (project.gallery ?? [])
+    .map((u) => normalizeAssetUrl(u))
+    .filter(Boolean);
 
   await db.execute({
     sql: `INSERT INTO projects (
@@ -2315,9 +1887,9 @@ export async function saveProject(project: ProjectItem): Promise<void> {
       project.medium,
       project.context,
       project.lead,
-      project.image,
+      normalizeAssetUrl(project.image),
       orientation,
-      JSON.stringify(project.gallery),
+      JSON.stringify(normalizedGallery),
       JSON.stringify(project.steps),
       JSON.stringify(project.translations ?? {}),
       project.featured ? 1 : 0,
@@ -2327,7 +1899,7 @@ export async function saveProject(project: ProjectItem): Promise<void> {
 }
 
 export async function removeProject(id: string): Promise<boolean> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const res = await db.execute({
     sql: 'DELETE FROM projects WHERE id = ?',
@@ -2337,8 +1909,11 @@ export async function removeProject(id: string): Promise<boolean> {
 }
 
 export async function journalEntryExists(id: string): Promise<boolean> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='journal_entries'",
+  );
+  if (tableCheck.rows.length === 0) return false;
   const res = await db.execute({
     sql: 'SELECT 1 FROM journal_entries WHERE id = ? LIMIT 1',
     args: [id],
@@ -2347,27 +1922,21 @@ export async function journalEntryExists(id: string): Promise<boolean> {
 }
 
 export async function getJournalImageUrls(id: string): Promise<string[]> {
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='journal_entries'",
+  );
+  if (tableCheck.rows.length === 0) return [];
   const res = await db.execute({
     sql: 'SELECT image, gallery_json FROM journal_entries WHERE id = ? LIMIT 1',
     args: [id],
   });
   if (res.rows.length === 0) return [];
   const urls = new Set<string>();
-  const cover = String(res.rows[0].image ?? '').trim();
+  const cover = normalizeAssetUrl(res.rows[0].image);
   if (cover) urls.add(cover);
-  try {
-    const parsed = JSON.parse(String(res.rows[0].gallery_json ?? '[]')) as unknown;
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (typeof item === 'string' && item.trim()) {
-          urls.add(item.trim());
-        }
-      }
-    }
-  } catch {
-    // ignore malformed json
+  for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
+    urls.add(item);
   }
   return Array.from(urls);
 }
@@ -2389,6 +1958,10 @@ export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
     );
     order = Number(maxRes.rows[0]?.max_order ?? -1) + 1;
   }
+
+  const normalizedGallery = (entry.gallery ?? [])
+    .map((u) => normalizeAssetUrl(u))
+    .filter(Boolean);
 
   await db.execute({
     sql: `INSERT INTO journal_entries (
@@ -2423,8 +1996,8 @@ export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
       entry.category,
       entry.title,
       entry.subtitle,
-      entry.image,
-      JSON.stringify(entry.gallery ?? []),
+      normalizeAssetUrl(entry.image),
+      JSON.stringify(normalizedGallery),
       entry.creditLabel,
       entry.creditValue,
       entry.secondaryLabel,
@@ -2443,7 +2016,7 @@ export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
 }
 
 export async function removeJournalEntry(id: string): Promise<boolean> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const res = await db.execute({
     sql: 'DELETE FROM journal_entries WHERE id = ?',
@@ -2509,16 +2082,16 @@ export async function listEnquiries(): Promise<EnquiryItem[]> {
     'SELECT * FROM enquiries ORDER BY created_at DESC',
   );
   return res.rows.map((r) => ({
-    id: String(r.id),
-    name: String(r.name),
-    email: String(r.email),
-    organisation: String(r.organisation),
-    location: String(r.location),
-    subject: String(r.subject),
-    scope: String(r.scope),
-    message: String(r.message),
-    status: String(r.status) as EnquiryItem['status'],
-    createdAt: String(r.created_at),
+    id: asStr(r.id),
+    name: asStr(r.name),
+    email: asStr(r.email),
+    organisation: asStr(r.organisation),
+    location: asStr(r.location),
+    subject: asStr(r.subject),
+    scope: asStr(r.scope),
+    message: asStr(r.message),
+    status: (asStr(r.status) || 'NEW') as EnquiryItem['status'],
+    createdAt: asStr(r.created_at),
   }));
 }
 
@@ -2526,7 +2099,7 @@ export async function updateEnquiryStatus(
   id: string,
   status: EnquiryItem['status'],
 ): Promise<boolean> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const res = await db.execute({
     sql: 'UPDATE enquiries SET status = ? WHERE id = ?',
@@ -2536,7 +2109,7 @@ export async function updateEnquiryStatus(
 }
 
 export async function removeEnquiry(id: string): Promise<boolean> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const res = await db.execute({
     sql: 'DELETE FROM enquiries WHERE id = ?',
@@ -2558,11 +2131,12 @@ export async function getAdminCredentialHash(): Promise<string | null> {
     'SELECT password_hash FROM admin_credentials WHERE id = 1',
   );
   if (res.rows.length === 0) return null;
-  return String(res.rows[0].password_hash);
+  const hash = asStr(res.rows[0].password_hash);
+  return hash || null;
 }
 
 export async function claimInitialAdminHash(hash: string): Promise<boolean> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   try {
     await db.execute({
@@ -2579,8 +2153,11 @@ export async function getDbLoginAttempt(
   ipHash: string,
 ): Promise<{ attempts: number; resetAt: number } | null> {
   if (!isPersistenceEnabled()) return null;
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='login_attempts'",
+  );
+  if (tableCheck.rows.length === 0) return null;
   const res = await db.execute({
     sql: 'SELECT attempts, reset_at FROM login_attempts WHERE ip_hash = ?',
     args: [ipHash],
@@ -2598,7 +2175,7 @@ export async function saveDbLoginAttempt(
   resetAt: number,
 ): Promise<void> {
   if (!isPersistenceEnabled()) return;
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   await db.execute({
     sql: `INSERT INTO login_attempts (ip_hash, attempts, reset_at)
@@ -2610,8 +2187,11 @@ export async function saveDbLoginAttempt(
 
 export async function clearDbLoginAttempt(ipHash: string): Promise<void> {
   if (!isPersistenceEnabled()) return;
-  await initDatabase();
-  const db = getDb();
+  const db = await ensureDbClient();
+  const tableCheck = await db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='login_attempts'",
+  );
+  if (tableCheck.rows.length === 0) return;
   await db.execute({
     sql: 'DELETE FROM login_attempts WHERE ip_hash = ?',
     args: [ipHash],

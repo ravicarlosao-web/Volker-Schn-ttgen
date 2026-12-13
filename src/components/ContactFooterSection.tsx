@@ -429,7 +429,11 @@ export function ContactFooterSection({
         {/* Bottom Copyright & Privacy Bar */}
         <div className="mt-8 pt-6 border-t border-black/15 flex flex-wrap items-center justify-between gap-4">
           <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-            {t.copyright}
+            {siteContent.heroWordmark.trim()
+              ? `© ${siteContent.heroWordmark.trim()}${studioLocation ? ` — ${studioLocation}` : ''}`
+              : studioLocation
+                ? `© ${studioLocation}`
+                : t.copyright}
           </span>
           <div className="flex items-center gap-6">
             <button

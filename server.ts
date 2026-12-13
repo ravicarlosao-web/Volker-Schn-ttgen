@@ -43,6 +43,7 @@ import {
   isTursoCloudConfigured,
   journalEntryExists,
   listEnquiries,
+  pingDatabase,
   projectExists,
   promoteSurvivingDatabaseRecords,
   purgeStaticCodeAndSync,
@@ -62,6 +63,7 @@ import {
   updateSiteImageSetting,
   wipeDatabaseAndDropTables,
 } from './server/db.ts';
+import { cleanEnvValue, normalizeAssetUrl } from './server/env.ts';
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -90,11 +92,11 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const APP_VERSION = process.env.npm_package_version || '1.0.0';
-const isProd = process.env.NODE_ENV === 'production';
-const isVercel = Boolean(process.env.VERCEL);
+const APP_VERSION = cleanEnvValue(process.env.npm_package_version) || '1.0.0';
+const isProd = cleanEnvValue(process.env.NODE_ENV) === 'production';
+const isVercel = Boolean(cleanEnvValue(process.env.VERCEL));
 const ADMIN_PATH = normalizeAdminPath(
-  process.env.ADMIN_PATH || process.env.VITE_ADMIN_PATH,
+  cleanEnvValue(process.env.ADMIN_PATH) || cleanEnvValue(process.env.VITE_ADMIN_PATH),
 );
 
 function isAdminPathRequest(reqPath: string): boolean {
@@ -159,6 +161,7 @@ function handleRouteError(
     res.status(503).json({ error: 'Database not configured' });
     return;
   }
+  console.error(`[api] ${fallbackMessage}`, err);
   res.status(500).json({ error: fallbackMessage });
 }
 
@@ -174,17 +177,24 @@ function ensureDatabaseAvailable(res: Response): boolean {
 
 app.get('/api/health', async (_req, res) => {
   try {
-    const authState = await getAdminAuthState();
+    const [authState, dbOk] = await Promise.all([
+      getAdminAuthState(),
+      pingDatabase(),
+    ]);
     res.json({
       ok: true,
       version: APP_VERSION,
       environment:
-        process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
+        cleanEnvValue(process.env.VERCEL_ENV) ||
+        cleanEnvValue(process.env.NODE_ENV) ||
+        'development',
       turso: isTursoCloudConfigured() ? 'configured' : 'missing',
+      dbStatus: dbOk ? 'ok' : 'error',
       cloudinary: isCloudinaryConfigured() ? 'configured' : 'missing',
       adminAuth: authState.adminEnabled ? 'configured' : 'missing',
     });
-  } catch {
+  } catch (err) {
+    console.error('[api/health] Health check failed:', err);
     res.status(500).json({ ok: false, error: 'Health check failed.' });
   }
 });
@@ -489,8 +499,6 @@ async function loadBuiltInAssetBuffer(
   const candidateRoots: Array<{ prefix: string; baseDir: string }> = [
     { prefix: '/assets/', baseDir: path.resolve(process.cwd(), 'public', 'assets') },
     { prefix: '/assets/', baseDir: path.resolve(process.cwd(), 'dist', 'assets') },
-    { prefix: '/src/assets/', baseDir: path.resolve(process.cwd(), 'src', 'assets') },
-    { prefix: '/src/assets/', baseDir: path.resolve(process.cwd(), 'dist', 'src', 'assets') },
   ];
 
   for (const { prefix, baseDir } of candidateRoots) {
@@ -967,7 +975,7 @@ app.post('/api/admin/migrate/commit', requireAdmin, async (req, res) => {
     const validatedMap: Record<string, string> = {};
     for (const [srcRaw, dstRaw] of entries) {
       const src = cleanString(srcRaw, 1200);
-      const dst = cleanString(dstRaw, 1200);
+      const dst = normalizeAssetUrl(cleanString(dstRaw, 1200));
       if (!src || !isTrustedCloudinaryUrl(dst)) {
         res.status(400).json({
           error: 'All migrated target URLs must point to your verified Cloudinary cloud.',
@@ -1160,7 +1168,7 @@ app.post('/api/admin/upload/verify', requireAdmin, (req, res) => {
     return;
   }
 
-  const rawUrl = cleanString(req.body?.url, 1200);
+  const rawUrl = normalizeAssetUrl(cleanString(req.body?.url, 1200));
   if (!isTrustedCloudinaryUrl(rawUrl)) {
     res.status(400).json({
       error: 'Uploaded URL does not match the configured Cloudinary cloud.',
@@ -1185,7 +1193,7 @@ app.post('/api/admin/upload/cleanup', requireAdmin, async (req, res) => {
   const rawList = Array.isArray(req.body?.urls) ? req.body.urls : [];
   const candidateUrls = rawList
     .slice(0, 30)
-    .map((u: unknown) => cleanString(u, 1200))
+    .map((u: unknown) => normalizeAssetUrl(cleanString(u, 1200)))
     .filter((u: string) => isTrustedCloudinaryUrl(u));
 
   const result = await cleanupOrphanedCloudinaryUrls(candidateUrls);
@@ -1201,11 +1209,11 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
 
     const rawHeroImages = hasHeroArray
       ? (req.body.heroImages as unknown[])
-          .map((u) => cleanString(u, 1200))
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
           .filter(Boolean)
           .slice(0, 8)
       : [];
-    const fallbackHeroImage = cleanString(req.body?.heroImage, 1200);
+    const fallbackHeroImage = normalizeAssetUrl(cleanString(req.body?.heroImage, 1200));
     const heroImages = hasHeroArray
       ? rawHeroImages
       : fallbackHeroImage
@@ -1213,9 +1221,9 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
         : [];
 
     const hasPracticeField = req.body?.practiceImage !== undefined;
-    const practiceImage = cleanString(req.body?.practiceImage, 1200);
+    const practiceImage = normalizeAssetUrl(cleanString(req.body?.practiceImage, 1200));
     const hasModelField = req.body?.modelImage !== undefined;
-    const modelImage = cleanString(req.body?.modelImage, 1200);
+    const modelImage = normalizeAssetUrl(cleanString(req.body?.modelImage, 1200));
 
     if (heroImages.length === 0 && !allowEmptyHero) {
       res
@@ -1302,7 +1310,7 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => {
     const code = cleanString(req.body?.code, 16) || '05';
     const categoryLine = cleanString(req.body?.categoryLine, 160);
     const metaLine = cleanString(req.body?.metaLine, 160);
-    const image = cleanString(req.body?.image, 1200);
+    const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const imageOrientation: 'vertical' | 'horizontal' =
       req.body?.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical';
     const translations = sanitizeCategoryTranslations(req.body?.translations);
@@ -1362,7 +1370,7 @@ async function handleUpdateCategory(req: Request, res: Response) {
     const code = cleanString(req.body?.code, 16);
     const categoryLine = cleanString(req.body?.categoryLine, 160);
     const metaLine = cleanString(req.body?.metaLine, 160);
-    const image = cleanString(req.body?.image, 1200);
+    const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const imageOrientation: 'vertical' | 'horizontal' =
       req.body?.imageOrientation === 'horizontal' ? 'horizontal' : 'vertical';
     const translations = sanitizeCategoryTranslations(req.body?.translations);
@@ -1469,15 +1477,14 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
     )
       ? (typologyRaw as (typeof ALLOWED_TYPOLOGIES)[number])
       : 'SCULPTURE';
-    const portfolioCategory =
-      cleanString(req.body?.portfolioCategory, 48) || 'STONE';
+    const portfolioCategory = cleanString(req.body?.portfolioCategory, 48);
     const categoryLine =
       cleanString(req.body?.categoryLine, 160) ||
-      `${typology} · ${portfolioCategory}`;
+      (portfolioCategory ? `${typology} · ${portfolioCategory}` : typology);
     const medium = cleanString(req.body?.medium, 160) || typology;
     const context = cleanString(req.body?.context, 160) || `${location} · ${year}`;
     const lead = cleanString(req.body?.lead, 600, true);
-    const image = cleanString(req.body?.image, 1200);
+    const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const imageOrientation: 'vertical' | 'horizontal' =
       req.body?.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
 
@@ -1492,7 +1499,7 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
 
     const rawGallery = Array.isArray(req.body?.gallery)
       ? (req.body.gallery as unknown[])
-          .map((u) => cleanString(u, 1200))
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
           .filter(Boolean)
       : [];
     if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
@@ -1573,7 +1580,7 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     const medium = cleanString(req.body?.medium, 160);
     const context = cleanString(req.body?.context, 160);
     const lead = cleanString(req.body?.lead, 600, true);
-    const image = cleanString(req.body?.image, 1200);
+    const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const imageOrientation: 'vertical' | 'horizontal' =
       req.body?.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
 
@@ -1591,7 +1598,7 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
 
     const rawGallery = Array.isArray(req.body?.gallery)
       ? (req.body.gallery as unknown[])
-          .map((u) => cleanString(u, 1200))
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
           .filter(Boolean)
       : [];
     if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
@@ -1633,7 +1640,7 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       location,
       year: year || '2025',
       typology,
-      portfolioCategory: portfolioCategory || 'STONE',
+      portfolioCategory,
       categoryLine,
       medium,
       context,
@@ -1696,7 +1703,7 @@ app.post('/api/admin/journal', requireAdmin, async (req, res) => {
       ? (categoryRaw as (typeof ALLOWED_JOURNAL_CATEGORIES)[number])
       : 'EXHIBITION';
     const subtitle = cleanString(req.body?.subtitle, 500, true);
-    const image = cleanString(req.body?.image, 1200);
+    const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const creditLabel = cleanString(req.body?.creditLabel, 80);
     const creditValue = cleanString(req.body?.creditValue, 160);
     const secondaryLabel = cleanString(req.body?.secondaryLabel, 80);
@@ -1718,7 +1725,7 @@ app.post('/api/admin/journal', requireAdmin, async (req, res) => {
 
     const rawGallery = Array.isArray(req.body?.gallery)
       ? (req.body.gallery as unknown[])
-          .map((u) => cleanString(u, 1200))
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
           .filter(Boolean)
       : [];
     if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
@@ -1781,7 +1788,7 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
       ? (categoryRaw as (typeof ALLOWED_JOURNAL_CATEGORIES)[number])
       : 'EXHIBITION';
     const subtitle = cleanString(req.body?.subtitle, 500, true);
-    const image = cleanString(req.body?.image, 1200);
+    const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const creditLabel = cleanString(req.body?.creditLabel, 80);
     const creditValue = cleanString(req.body?.creditValue, 160);
     const secondaryLabel = cleanString(req.body?.secondaryLabel, 80);
@@ -1803,7 +1810,7 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
 
     const rawGallery = Array.isArray(req.body?.gallery)
       ? (req.body.gallery as unknown[])
-          .map((u) => cleanString(u, 1200))
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
           .filter(Boolean)
       : [];
     if (rawGallery.some((img) => !isSafeAssetUrl(img))) {
@@ -1961,7 +1968,8 @@ app.get('/sitemap.xml', async (req, res) => {
       .setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
       .type('application/xml; charset=utf-8')
       .send(buildSitemapXml(baseUrl, portfolio));
-  } catch {
+  } catch (err) {
+    console.error('[sitemap.xml] Failed to generate sitemap:', err);
     res.status(500).type('text/plain').send('Unable to generate sitemap.');
   }
 });
@@ -1974,7 +1982,8 @@ app.get('/llms.txt', async (req, res) => {
       .setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
       .type('text/plain; charset=utf-8')
       .send(buildLlmsTxt(baseUrl, portfolio));
-  } catch {
+  } catch (err) {
+    console.error('[llms.txt] Failed to generate llms.txt:', err);
     res.status(500).type('text/plain').send('Unable to generate llms.txt.');
   }
 });
@@ -1987,7 +1996,8 @@ app.get('/llms-full.txt', async (req, res) => {
       .setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
       .type('text/plain; charset=utf-8')
       .send(buildLlmsFullTxt(baseUrl, portfolio));
-  } catch {
+  } catch (err) {
+    console.error('[llms-full.txt] Failed to generate llms-full.txt:', err);
     res
       .status(500)
       .type('text/plain')
@@ -2041,8 +2051,8 @@ function registerProductionHtmlRoutes(): void {
       try {
         const portfolio = await getPublicPortfolio();
         finalHtml = injectHtmlSeoMeta(rawHtml, req, portfolio);
-      } catch {
-        // Keep base HTML shell if DB/SEO lookup is transiently unavailable
+      } catch (err) {
+        console.error('[ssr-seo] Failed to inject live portfolio SEO metadata:', err);
       }
       const headers: Record<string, string> = {
         'Content-Type': 'text/html; charset=utf-8',
@@ -2092,8 +2102,8 @@ async function startLocalServer(): Promise<void> {
         try {
           const portfolio = await getPublicPortfolio();
           enriched = injectHtmlSeoMeta(transformed, req, portfolio);
-        } catch {
-          // Keep transformed HTML shell if DB lookup is unavailable
+        } catch (err) {
+          console.error('[dev-seo] Failed to inject live portfolio SEO metadata:', err);
         }
         const headers: Record<string, string> = {
           'Content-Type': 'text/html; charset=utf-8',
@@ -2114,7 +2124,7 @@ async function startLocalServer(): Promise<void> {
     app.use(vite.middlewares);
   }
 
-  const port = Number(process.env.PORT || 3000);
+  const port = Number(cleanEnvValue(process.env.PORT) || 3000);
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });

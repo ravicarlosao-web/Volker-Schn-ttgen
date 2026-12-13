@@ -97,7 +97,7 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
             <motion.div style={{ scale: imageScale }} className="w-full h-full">
               <ArchitecturalImage
                 src={category.image}
-                alt={`${category.title} — Volker Schnüttgen`}
+                alt={category.title}
                 fallbackTitle={category.title}
                 className="w-full h-full object-cover group-hover:scale-[1.035] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
               />

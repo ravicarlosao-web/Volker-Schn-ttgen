@@ -345,13 +345,13 @@ function createEmptyProject(defaultCategory: string): ProjectItem {
     id: '',
     floor: '18',
     title: '',
-    location: 'SINTRA, PT',
+    location: '',
     year: String(new Date().getFullYear()),
     typology: 'SCULPTURE',
-    portfolioCategory: defaultCategory || 'STONE',
-    categoryLine: 'SCULPTURE · TERRITORIAL MATERIALITY',
-    medium: 'OAK WOOD · STONE',
-    context: 'SINTRA STUDIO',
+    portfolioCategory: defaultCategory || '',
+    categoryLine: '',
+    medium: '',
+    context: '',
     lead: '',
     image: '',
     imageOrientation: 'horizontal',
@@ -368,7 +368,7 @@ function createEmptyProject(defaultCategory: string): ProjectItem {
 
 const EMPTY_JOURNAL: JournalEntry = {
   id: '',
-  date: 'EXHIBITION · 2026',
+  date: '',
   category: 'EXHIBITION',
   title: '',
   subtitle: '',
@@ -538,7 +538,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
   const [workLang, setWorkLang] = useState<ContentLang>('en');
   const [workDraft, setWorkDraft] = useState<ProjectItem>(() =>
-    createEmptyProject(categories[0]?.id ?? 'STONE'),
+    createEmptyProject(categories[0]?.id ?? ''),
   );
   const [workSaving, setWorkSaving] = useState(false);
   const [workBatchUploadTotal, setWorkBatchUploadTotal] = useState(0);
@@ -1295,7 +1295,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setWorkLang('en');
     const nextFloor = String(projects.length + 1).padStart(2, '0');
     setWorkDraft({
-      ...createEmptyProject(categories[0]?.id ?? 'STONE'),
+      ...createEmptyProject(categories[0]?.id ?? ''),
       floor: nextFloor,
     });
   };
@@ -3174,7 +3174,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           contactEmail: e.target.value,
                         }))
                       }
-                      placeholder="mail@volker-schnuettgen.com"
+                      placeholder="studio@domain.com"
                       className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
                     />
                   </div>

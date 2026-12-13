@@ -12,10 +12,6 @@ export interface UIStrings {
     elevation: string;
     floors: Record<FloorItem['id'], string>;
   };
-  hero: {
-    role: string;
-    origin: string;
-  };
   portfolio: {
     eyebrow: string;
     title: string;
@@ -23,11 +19,9 @@ export interface UIStrings {
     allWorksBtn: string;
     catalogueEyebrow: string;
     catalogueSubtitle: string;
-    filters: Record<string, string>;
-    categories: Record<
-      string,
-      { title: string; categoryLine: string; metaLine: string }
-    >;
+    filters: {
+      ALL: string;
+    };
   };
   projectDetail: {
     location: string;
@@ -60,22 +54,13 @@ export interface UIStrings {
   practice: {
     eyebrow: string;
     title: string;
-    subtitle: string;
-    disciplines: Record<
-      string,
-      { title: string; description: string; tags: string[] }
-    >;
   };
   studio: {
     eyebrow: string;
     title: string;
-    subtitle: string;
-    bio: string;
     groundFloor: string;
-    caption: string;
     openShuttersAria: string;
     closeShuttersAria: string;
-    statLabels: string[];
   };
   journal: {
     eyebrow: string;
@@ -85,23 +70,6 @@ export interface UIStrings {
     nextEntry: string;
     allEntriesLink: string;
     categories: Record<JournalEntry['category'], string>;
-    entries: Record<
-      string,
-      {
-        date: string;
-        title: string;
-        subtitle: string;
-        creditLabel: string;
-        creditValue: string;
-        secondaryLabel: string;
-        secondaryValue: string;
-        introParagraphs: string[];
-        largeHeading: string;
-        largeHeadingText: string;
-        subHeading: string;
-        subHeadingText: string;
-      }
-    >;
   };
   contact: {
     eyebrow: string;
@@ -159,13 +127,11 @@ export interface UIStrings {
     subjectOptions: string[];
     messageLabel: string;
     messagePlaceholder: string;
-    studioNote: string;
     sendBtn: string;
     privacyTitle: string;
     privacyEyebrow: string;
     privacyBody1: string;
     privacyBody2: string;
-    privacyMeta: string;
   };
 }
 
@@ -173,7 +139,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
   en: {
     sidebar: {
       ariaNav: 'Portfolio section navigation',
-      ariaHome: 'Volker Schnüttgen — Return to Index',
+      ariaHome: 'Return to Index',
       elevation: 'ELEVATION',
       floors: {
         index: 'INDEX',
@@ -184,47 +150,16 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         contact: 'CONTACT',
       },
     },
-    hero: {
-      role: 'SCULPTOR · NEW MEDIA ARTIST',
-      origin: 'ATTENDORN, 1961 / SINTRA, PORTUGAL',
-    },
     portfolio: {
-      eyebrow: 'INDEX 01–04 — PORTFOLIO',
+      eyebrow: 'INDEX — PORTFOLIO',
       title: 'Portfolio',
-      subtitle:
-        'Four categories across stone, wood, steel and new media. Select a medium to browse works.',
+      subtitle: 'Select a category to browse published works.',
       allWorksBtn: 'ALL WORKS',
-      catalogueEyebrow: 'PORTFOLIO 01–17 — WORKS',
+      catalogueEyebrow: 'PORTFOLIO — WORKS',
       catalogueSubtitle:
-        'Works across stone, oak wood, steel and media installation. Select any work to open its full record.',
+        'Browse works across the portfolio catalogue. Select any work to open its full record.',
       filters: {
         ALL: 'ALL',
-        STONE: 'STONE',
-        WOOD: 'WOOD',
-        STEEL: 'STEEL',
-        'MEDIA / INSTALLATION': 'MEDIA / INSTALLATION',
-      },
-      categories: {
-        STONE: {
-          title: 'Stone',
-          categoryLine: 'SCULPTURE · MONOLITHS & PUBLIC STONEWORK',
-          metaLine: 'ARCHAIC FORM · GRAVITY · PLACE',
-        },
-        WOOD: {
-          title: 'Wood',
-          categoryLine: 'OAK TIMBER · TRUNKS & CARVED VOLUMES',
-          metaLine: 'TERRITORIAL MATERIAL · INCISION',
-        },
-        STEEL: {
-          title: 'Steel',
-          categoryLine: 'FOLDED PLANES · STRUCTURAL SCULPTURE',
-          metaLine: 'GEOMETRIC TENSION · OPEN SPACE',
-        },
-        'MEDIA / INSTALLATION': {
-          title: 'Media / Installation',
-          categoryLine: 'SPATIAL INSTALLATION · INTERACTIVE MEDIA',
-          metaLine: 'SCULPTURE · PERFORMANCE · SOUND',
-        },
       },
     },
     projectDetail: {
@@ -263,56 +198,13 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
     practice: {
       eyebrow: 'FLOOR M — PRACTICE',
       title: 'Practice',
-      subtitle:
-        'Sculpture, installation, performance, engraving and new media across territory and space.',
-      disciplines: {
-        sculpture: {
-          title: 'Sculpture',
-          description:
-            'Works shaped primarily in oak and stone tied to territory. Minimalist in form and attentive to detail, each sculpture establishes a sign, marks place, and opens a symbolic space rooted in archaic figuration and dolmen geometry.',
-          tags: ['OAK WOOD', 'STONE', 'ARCHAIC FORM', 'SYMBOLIC SPACE'],
-        },
-        installation: {
-          title: 'Installation',
-          description:
-            'Spatial ensembles where sculptural volumes structure an entire room or landscape, inviting discovery through scale, proportion, and quiet formal tension.',
-          tags: ['SPATIAL DESIGN', 'SITE MARKING', 'PROPORTION', 'HABITAT'],
-        },
-        performance: {
-          title: 'Performance & Collaboration',
-          description:
-            'Cross-disciplinary productions uniting sculpture with choreography and sound—exemplified by Habitat (2010), co-produced with dance collective LaborGras at Radialsystem V, Berlin.',
-          tags: ['LABORGRAS', 'DANCE', 'SOUNDSCAPE', 'RADIALSYSTEM V'],
-        },
-        engraving: {
-          title: 'Engraving',
-          description:
-            'Grounded in his studies of sculpture and engraving begun in 1982 at the Bremen University of Arts, carrying precision of line, incision, and surface discipline.',
-          tags: ['BREMEN 1982', 'INCISION', 'SURFACE', 'PRINTMAKING'],
-        },
-        'new-media': {
-          title: 'New Media',
-          description:
-            'Interactive systems and time-based works informed by his 2004 Calouste Gulbenkian Foundation scholarship in Berlin and his 2008 Master Degree in Media Art at FBAUP.',
-          tags: ['MEDIA ART', 'FBAUP 2008', 'BERLIN 2004', 'INTERACTIVE'],
-        },
-      },
     },
     studio: {
       eyebrow: 'FLOOR 00 — BIOGRAPHY',
       title: 'Biography',
-      subtitle: 'Sintra, Portugal since 1993.',
-      bio: 'Born in Attendorn, Germany, in 1961, Volker Schnüttgen began studying sculpture and engraving at the Bremen University of Arts in 1982 and completed his Master Degree in Media Art at FBAUP in 2008. Recipient of a Portuguese Ministry of Foreign Affairs grant (1992), the Culture Award from the Council of Olpe (1999), a Calouste Gulbenkian Foundation scholarship in Berlin (2004) and the Capital Berlin Cultural Fund (2010), he lives and works permanently in Sintra since 1993.',
       groundFloor: 'GROUND FLOOR',
-      caption: 'SINTRA STUDIO — SPATIAL STUDY & ARCHIVE',
       openShuttersAria: 'Open studio archive shutters',
       closeShuttersAria: 'Close studio archive shutters',
-      statLabels: [
-        'BORN IN ATTENDORN, GERMANY',
-        'LIVING & WORKING IN SINTRA',
-        'SCULPTURE PROFESSOR AT FBAUP',
-        'EXHIBITIONS & CONTESTS SINCE',
-      ],
     },
     journal: {
       eyebrow: 'FLOOR B1 — EXHIBITIONS & PUBLICATIONS',
@@ -324,68 +216,6 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       categories: {
         EXHIBITION: 'EXHIBITION',
         PUBLICATION: 'PUBLICATION',
-      },
-      entries: {
-        'geography-of-mysteries': {
-          date: 'CENTRO CULTURAL DE CASCAIS',
-          title: 'A Geography of Mysteries — Centro Cultural de Cascais',
-          subtitle:
-            'Curated by Helena Mendes Pereira (zet gallery). Organized across four distinct spaces corresponding to dedicated series of works by Volker Schnüttgen.',
-          creditLabel: 'CURATED BY',
-          creditValue: 'HELENA MENDES PEREIRA (ZET GALLERY)',
-          secondaryLabel: 'VENUE',
-          secondaryValue: 'CENTRO CULTURAL DE CASCAIS',
-          introParagraphs: [
-            'Presented at Centro Cultural de Cascais under the curation of Helena Mendes Pereira (zet gallery), A Geography of Mysteries unfolds across four distinct architectural spaces, each anchored by a dedicated series of sculptures and spatial installations.',
-            'Working primarily with oak timber and stone linked directly to territory, Volker Schnüttgen approaches sculpture as a system of signs that articulates space rather than filling it. Each room establishes its own cadence of mass, interval, and silence.',
-          ],
-          largeHeading: 'Four spaces, one spatial grammar',
-          largeHeadingText:
-            'Across the four rooms of the exhibition, works in carved oak and dressed stone draw on archaic forms and the enduring geometry of megalithic dolmens—inviting visitors to move through each series as a discoverable territory.',
-          subHeading: 'Material bound to place',
-          subHeadingText:
-            'Minimalist in form and deeply attentive to surface detail, the pieces register raw timber grain, radial fissures, and chisel marks—turning physical material into quiet memory.',
-        },
-        'dialogues-universonauta': {
-          date: 'CURATORIAL EXERCISE',
-          title: 'Dialogue(s) with a Universonauta — Volker Schnüttgen & Domingos Loureiro',
-          subtitle:
-            'A curatorial exercise conceived by Helena Mendes Pereira bringing together works by Volker Schnüttgen and Domingos Loureiro.',
-          creditLabel: 'CURATED BY',
-          creditValue: 'HELENA MENDES PEREIRA',
-          secondaryLabel: 'ARTISTS',
-          secondaryValue: 'VOLKER SCHNÜTTGEN · DOMINGOS LOUREIRO',
-          introParagraphs: [
-            'Conceived as a curatorial exercise by Helena Mendes Pereira, Dialogue(s) with a Universonauta places Volker Schnüttgen’s sculptural vocabulary into direct conversation with the work of Domingos Loureiro.',
-            'Rather than framing each artist in isolation, the exhibition traces shared questions of gesture, surface tension, and how material presence constructs an open symbolic space between viewer and work.',
-          ],
-          largeHeading: 'Constructing a shared dialogue',
-          largeHeadingText:
-            'Placed side by side, Schnüttgen’s grounded volumes in wood and stone enter into counterpoint with Loureiro’s pictorial and spatial inquiries—revealing unexpected resonances of scale, rhythm, and restraint.',
-          subHeading: 'Form as pattern and sign',
-          subHeadingText:
-            'Informed by decades of dialogue between sculpture, engraving, and media art across Germany and Portugal, the exhibition foregrounds art as an ongoing encounter rather than a closed statement.',
-        },
-        'monograph-1986-2021': {
-          date: '1986–2021',
-          title: 'Volker Schnüttgen: experiências técnico-poéticas de um escultor, obra (1986–2021)',
-          subtitle:
-            'Comprehensive monograph with critical essays by Gisela Rosenthal and contributing authors, documenting thirty-five years of sculptural and spatial work.',
-          creditLabel: 'TEXTS BY',
-          creditValue: 'GISELA ROSENTHAL & AUTHORS',
-          secondaryLabel: 'ARCHIVE PERIOD',
-          secondaryValue: '1986 — 2021',
-          introParagraphs: [
-            'Volker Schnüttgen: experiências técnico-poéticas de um escultor, obra (1986–2021) gathers thirty-five years of sculpture, public installations, collaborative performances, and new media investigations into a single critical volume.',
-            'Opening with his early training in sculpture and engraving at the Bremen University of Arts (1982) and early German stonework such as Der Steinsetzer (1989), the monograph traces his permanent relocation to Sintra in 1993.',
-          ],
-          largeHeading: 'Between Sintra, Porto and Berlin',
-          largeHeadingText:
-            'Alongside documented outdoor monoliths and wood works, the publication examines pivotal cross-disciplinary milestones—including his Calouste Gulbenkian Foundation scholarship in Berlin (2004), his Master Degree in Media Art at FBAUP (2008), and the Berlin Radialsystem V co-production Habitat (2010).',
-          subHeading: 'Thirty-five years of technical-poetic practice',
-          subHeadingText:
-            'Bringing the archive forward through recent works such as Abrigo I e II (2019), O Bosque (Trindade) (2019), and Livros (2021), the essays by Gisela Rosenthal and contributing authors frame Schnüttgen’s enduring inquiry into matter, memory, and place.',
-        },
       },
     },
     contact: {
@@ -422,7 +252,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         submitBtn: 'SEND ENQUIRY',
         confirmedTitle: 'Enquiry prepared',
         confirmedBody: (name, subject) =>
-          `Thank you, ${name}. Your ${subject.toLowerCase()} note is ready for the Sintra studio.`,
+          `Thank you, ${name}. Your ${subject.toLowerCase()} note has been submitted to the studio.`,
         newEnquiryBtn: 'NEW ENQUIRY',
       },
       directContact: 'DIRECT CONTACT',
@@ -432,25 +262,24 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       representationRole: 'Gallery Representation',
       privacy: 'PRIVACY',
       adminPortal: 'ADMIN STUDIO',
-      copyright: '© VOLKER SCHNÜTTGEN — SINTRA, PORTUGAL',
+      copyright: '© STUDIO ARCHIVE',
     },
     modals: {
       close: 'CLOSE',
       archiveEyebrow: 'FLOOR B1 — EXHIBITIONS & MONOGRAPH',
       archiveTitle: 'Exhibitions & Publications',
-      archiveSubtitle: 'Curatorial projects and published monograph documentation.',
+      archiveSubtitle: 'Curatorial projects and published documentation.',
       recordsCount: (n) => `${n} RECORDS`,
       filterAll: 'ALL',
       filterExhibition: 'EXHIBITION',
       filterPublication: 'PUBLICATION',
       enquiryDialogTitle: 'Studio Enquiry',
-      enquiryEyebrow: 'FLOOR B2 — CONTACT VOLKER SCHNÜTTGEN',
+      enquiryEyebrow: 'FLOOR B2 — STUDIO CONTACT',
       enquiryTitle: 'Send an Enquiry',
-      enquiryMeta:
-        'Direct studio contact: mail@volker-schnuettgen.com · Sintra, Portugal.',
-      enquiryPreparedTitle: 'Enquiry prepared',
+      enquiryMeta: 'Direct studio correspondence.',
+      enquiryPreparedTitle: 'Enquiry submitted',
       enquiryPreparedBody: (name, subject) =>
-        `Thank you, ${name}. Your ${subject.toLowerCase()} message has been prepared for the Sintra studio.`,
+        `Thank you, ${name}. Your ${subject.toLowerCase()} message has been submitted.`,
       nameLabel: 'NAME / INSTITUTION *',
       namePlaceholder: 'Your name or institution',
       emailLabel: 'EMAIL ADDRESS *',
@@ -465,23 +294,20 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       messageLabel: 'MESSAGE *',
       messagePlaceholder:
         'Write your enquiry regarding exhibitions, works or studio visits.',
-      studioNote: 'STUDIO: [STUDIO] · SINTRA, PT',
       sendBtn: 'SEND MESSAGE',
       privacyTitle: 'Privacy Notice',
       privacyEyebrow: 'FLOOR B2 — LEGAL NOTICE',
       privacyBody1:
-        'This portfolio presents documented works, exhibitions and biography of Volker Schnüttgen, sculptor and new media artist based in Sintra, Portugal.',
+        'This portfolio presents documented works, exhibitions, and studio archive records.',
       privacyBody2:
         'Contact details submitted via enquiry are used solely to respond to curatorial, institutional or gallery correspondence.',
-      privacyMeta:
-        'CONTACT: MAIL@VOLKER-SCHNUETTGEN.COM · SINTRA, PORTUGAL',
     },
   },
 
   pt: {
     sidebar: {
       ariaNav: 'Navegação por secções do portfólio',
-      ariaHome: 'Volker Schnüttgen — Voltar ao Índice',
+      ariaHome: 'Voltar ao Índice',
       elevation: 'ELEVAÇÃO',
       floors: {
         index: 'ÍNDICE',
@@ -492,47 +318,16 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         contact: 'CONTACTO',
       },
     },
-    hero: {
-      role: 'ESCULTOR · ARTISTA DE NOVOS MEDIA',
-      origin: 'ATTENDORN, 1961 / SINTRA, PORTUGAL',
-    },
     portfolio: {
-      eyebrow: 'ÍNDICE 01–04 — PORTFÓLIO',
+      eyebrow: 'ÍNDICE — PORTFÓLIO',
       title: 'Portfólio',
-      subtitle:
-        'Quatro categorias entre pedra, madeira, aço e novos media. Selecione um meio para explorar as obras.',
+      subtitle: 'Selecione uma categoria para explorar as obras publicadas.',
       allWorksBtn: 'TODAS AS OBRAS',
-      catalogueEyebrow: 'PORTFÓLIO 01–17 — OBRAS',
+      catalogueEyebrow: 'PORTFÓLIO — OBRAS',
       catalogueSubtitle:
-        'Obras em pedra, madeira de carvalho, aço e instalação multimédia. Selecione qualquer obra para abrir o registo completo.',
+        'Explore as obras publicadas no catálogo. Selecione qualquer obra para abrir o registo completo.',
       filters: {
         ALL: 'TODAS',
-        STONE: 'PEDRA',
-        WOOD: 'MADEIRA',
-        STEEL: 'AÇO',
-        'MEDIA / INSTALLATION': 'MEDIA / INSTALAÇÃO',
-      },
-      categories: {
-        STONE: {
-          title: 'Pedra',
-          categoryLine: 'ESCULTURA · MONÓLITOS & OBRA PÚBLICA EM PEDRA',
-          metaLine: 'FORMA ARCAICA · GRAVIDADE · LUGAR',
-        },
-        WOOD: {
-          title: 'Madeira',
-          categoryLine: 'CARVALHO · TRONCOS & VOLUMES TALHADOS',
-          metaLine: 'MATÉRIA TERRITORIAL · INCISÃO',
-        },
-        STEEL: {
-          title: 'Aço',
-          categoryLine: 'PLANOS DOBRADOS · ESCULTURA ESTRUTURAL',
-          metaLine: 'TENSÃO GEOMÉTRICA · ESPAÇO ABERTO',
-        },
-        'MEDIA / INSTALLATION': {
-          title: 'Media / Instalação',
-          categoryLine: 'INSTALAÇÃO ESPACIAL · MEDIA INTERATIVOS',
-          metaLine: 'ESCULTURA · PERFORMANCE · SOM',
-        },
       },
     },
     projectDetail: {
@@ -571,56 +366,13 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
     practice: {
       eyebrow: 'PISO M — PRÁTICA',
       title: 'Prática',
-      subtitle:
-        'Escultura, instalação, performance, gravura e novos media entre território e espaço.',
-      disciplines: {
-        sculpture: {
-          title: 'Escultura',
-          description:
-            'Obras talhadas sobretudo em carvalho e pedra ligadas ao território. Minimalista na forma e atenta ao detalhe, cada escultura estabelece um signo, marca o lugar e abre um espaço simbólico enraizado na figuração arcaica e na geometria dos dólmenes.',
-          tags: ['CARVALHO', 'PEDRA', 'FORMA ARCAICA', 'ESPAÇO SIMBÓLICO'],
-        },
-        installation: {
-          title: 'Instalação',
-          description:
-            'Conjuntos espaciais onde os volumes escultóricos estruturam uma sala inteira ou paisagem, convidando à descoberta através da escala, proporção e tensão formal silenciosa.',
-          tags: ['DESENHO ESPACIAL', 'MARCAÇÃO DE SÍTIO', 'PROPORÇÃO', 'HABITAT'],
-        },
-        performance: {
-          title: 'Performance & Colaboração',
-          description:
-            'Produções interdisciplinares que unem escultura, coreografia e som — exemplificadas por Habitat (2010), coproduzida com o coletivo de dança LaborGras no Radialsystem V, Berlim.',
-          tags: ['LABORGRAS', 'DANÇA', 'PAISAGEM SONORA', 'RADIALSYSTEM V'],
-        },
-        engraving: {
-          title: 'Gravura',
-          description:
-            'Baseada nos seus estudos de escultura e gravura iniciados em 1982 na Universidade das Artes de Bremen, mantendo rigor de linha, incisão e disciplina de superfície.',
-          tags: ['BREMEN 1982', 'INCISÃO', 'SUPERFÍCIE', 'GRAVURA'],
-        },
-        'new-media': {
-          title: 'Novos Media',
-          description:
-            'Sistemas interativos e obras baseadas no tempo, informadas pela bolsa da Fundação Calouste Gulbenkian em Berlim (2004) e pelo Mestrado em Arte Multimédia na FBAUP (2008).',
-          tags: ['ARTE MULTIMÉDIA', 'FBAUP 2008', 'BERLIM 2004', 'INTERATIVO'],
-        },
-      },
     },
     studio: {
       eyebrow: 'PISO 00 — BIOGRAFIA',
       title: 'Biografia',
-      subtitle: 'Sintra, Portugal desde 1993.',
-      bio: 'Nascido em Attendorn, Alemanha, em 1961, Volker Schnüttgen iniciou estudos de escultura e gravura na Universidade das Artes de Bremen em 1982 e concluiu o Mestrado em Arte Multimédia na FBAUP em 2008. Bolseiro do Ministério dos Negócios Estrangeiros português (1992), distinguido com o Prémio de Cultura do Conselho de Olpe (1999), bolseiro da Fundação Calouste Gulbenkian em Berlim (2004) e apoiado pelo Capital Berlin Cultural Fund (2010), vive e trabalha permanentemente em Sintra desde 1993.',
       groundFloor: 'PISO TÉRREO',
-      caption: 'ESTÚDIO DE SINTRA — ESTUDO ESPACIAL & ARQUIVO',
       openShuttersAria: 'Abrir painéis do arquivo de estúdio',
       closeShuttersAria: 'Fechar painéis do arquivo de estúdio',
-      statLabels: [
-        'NASCIDO EM ATTENDORN, ALEMANHA',
-        'A VIVER E TRABALHAR EM SINTRA',
-        'PROFESSOR DE ESCULTURA NA FBAUP',
-        'EXPOSIÇÕES & CONCURSOS DESDE',
-      ],
     },
     journal: {
       eyebrow: 'PISO B1 — EXPOSIÇÕES & PUBLICAÇÕES',
@@ -632,68 +384,6 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       categories: {
         EXHIBITION: 'EXPOSIÇÃO',
         PUBLICATION: 'PUBLICAÇÃO',
-      },
-      entries: {
-        'geography-of-mysteries': {
-          date: 'CENTRO CULTURAL DE CASCAIS',
-          title: 'A Geography of Mysteries — Centro Cultural de Cascais',
-          subtitle:
-            'Curadoria de Helena Mendes Pereira (zet gallery). Organizada em quatro espaços distintos correspondentes a séries dedicadas de obras de Volker Schnüttgen.',
-          creditLabel: 'CURADORIA DE',
-          creditValue: 'HELENA MENDES PEREIRA (ZET GALLERY)',
-          secondaryLabel: 'LOCAL',
-          secondaryValue: 'CENTRO CULTURAL DE CASCAIS',
-          introParagraphs: [
-            'Apresentada no Centro Cultural de Cascais sob curadoria de Helena Mendes Pereira (zet gallery), A Geography of Mysteries desdobra-se por quatro espaços arquitetónicos distintos, cada um ancorado numa série dedicada de esculturas e instalações espaciais.',
-            'Trabalhando sobretudo com madeira de carvalho e pedra ligadas diretamente ao território, Volker Schnüttgen aborda a escultura como um sistema de signos que articula o espaço em vez de o preencher. Cada sala estabelece a sua própria cadência de massa, intervalo e silêncio.',
-          ],
-          largeHeading: 'Quatro espaços, uma gramática espacial',
-          largeHeadingText:
-            'Ao longo das quatro salas da exposição, obras em carvalho talhado e pedra trabalhada dialogam com formas arcaicas e com a geometria duradoura dos dólmenes megalíticos — convidando o visitante a percorrer cada série como um território por descobrir.',
-          subHeading: 'Matéria vinculada ao lugar',
-          subHeadingText:
-            'Minimalistas na forma e profundamente atentas ao detalhe da superfície, as peças registam o veio da madeira bruta, fissuras radiais e marcas de cinzel — transformando a matéria física em memória silenciosa.',
-        },
-        'dialogues-universonauta': {
-          date: 'EXERCÍCIO CURATORIAL',
-          title: 'Dialogue(s) with a Universonauta — Volker Schnüttgen & Domingos Loureiro',
-          subtitle:
-            'Um exercício curatorial concebido por Helena Mendes Pereira que reúne obras de Volker Schnüttgen e Domingos Loureiro.',
-          creditLabel: 'CURADORIA DE',
-          creditValue: 'HELENA MENDES PEREIRA',
-          secondaryLabel: 'ARTISTAS',
-          secondaryValue: 'VOLKER SCHNÜTTGEN · DOMINGOS LOUREIRO',
-          introParagraphs: [
-            'Concebida como um exercício curatorial por Helena Mendes Pereira, Dialogue(s) with a Universonauta coloca o vocabulário escultórico de Volker Schnüttgen em conversa direta com a obra de Domingos Loureiro.',
-            'Em vez de enquadrar cada artista isoladamente, a exposição traça questões partilhadas de gesto, tensão de superfície e do modo como a presença material constrói um espaço simbólico aberto entre observador e obra.',
-          ],
-          largeHeading: 'Construir um diálogo partilhado',
-          largeHeadingText:
-            'Lado a lado, os volumes sólidos de Schnüttgen em madeira e pedra entram em contraponto com as investigações pictóricas e espaciais de Loureiro — revelando ressonâncias inesperadas de escala, ritmo e contenção.',
-          subHeading: 'A forma como padrão e signo',
-          subHeadingText:
-            'Informada por décadas de diálogo entre escultura, gravura e arte multimédia entre a Alemanha e Portugal, a exposição afirma a arte como encontro contínuo e não como declaração fechada.',
-        },
-        'monograph-1986-2021': {
-          date: '1986–2021',
-          title: 'Volker Schnüttgen: experiências técnico-poéticas de um escultor, obra (1986–2021)',
-          subtitle:
-            'Monografia abrangente com ensaios críticos de Gisela Rosenthal e outros autores, documentando trinta e cinco anos de obra escultórica e espacial.',
-          creditLabel: 'TEXTOS DE',
-          creditValue: 'GISELA ROSENTHAL E AUTORES',
-          secondaryLabel: 'PERÍODO DE ARQUIVO',
-          secondaryValue: '1986 — 2021',
-          introParagraphs: [
-            'Volker Schnüttgen: experiências técnico-poéticas de um escultor, obra (1986–2021) reúne trinta e cinco anos de escultura, instalações públicas, performances colaborativas e investigações em novos media num único volume crítico.',
-            'Iniciando-se com a formação em escultura e gravura na Universidade das Artes de Bremen (1982) e obras iniciais em pedra na Alemanha como Der Steinsetzer (1989), a monografia acompanha a fixação permanente em Sintra a partir de 1993.',
-          ],
-          largeHeading: 'Entre Sintra, Porto e Berlim',
-          largeHeadingText:
-            'Juntamente com monólitos exteriores e obras em madeira documentadas, a publicação examina marcos interdisciplinares decisivos — incluindo a bolsa da Fundação Calouste Gulbenkian em Berlim (2004), o Mestrado em Arte Multimédia na FBAUP (2008) e a coprodução Habitat no Radialsystem V em Berlim (2010).',
-          subHeading: 'Trinta e cinco anos de prática técnico-poética',
-          subHeadingText:
-            'Trazendo o arquivo até obras recentes como Abrigo I e II (2019), O Bosque (Trindade) (2019) e Livros (2021), os ensaios de Gisela Rosenthal e demais autores enquadram a investigação duradoura de Schnüttgen sobre matéria, memória e lugar.',
-        },
       },
     },
     contact: {
@@ -728,9 +418,9 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         messagePlaceholder:
           'Detalhes da exposição, contexto do espaço, prazos ou notas curatoriais.',
         submitBtn: 'ENVIAR PEDIDO',
-        confirmedTitle: 'Pedido preparado',
+        confirmedTitle: 'Pedido enviado',
         confirmedBody: (name, subject) =>
-          `Obrigado, ${name}. A sua nota sobre ${subject.toLowerCase()} foi preparada para o estúdio em Sintra.`,
+          `Obrigado, ${name}. A sua nota sobre ${subject.toLowerCase()} foi enviada ao estúdio.`,
         newEnquiryBtn: 'NOVO PEDIDO',
       },
       directContact: 'CONTACTO DIRETO',
@@ -740,25 +430,24 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       representationRole: 'Representação de Galeria',
       privacy: 'PRIVACIDADE',
       adminPortal: 'ESTÚDIO ADMIN',
-      copyright: '© VOLKER SCHNÜTTGEN — SINTRA, PORTUGAL',
+      copyright: '© ARQUIVO DE ESTÚDIO',
     },
     modals: {
       close: 'FECHAR',
       archiveEyebrow: 'PISO B1 — EXPOSIÇÕES & MONOGRAFIA',
       archiveTitle: 'Exposições & Publicações',
-      archiveSubtitle: 'Projetos curatoriais e documentação monográfica publicada.',
+      archiveSubtitle: 'Projetos curatoriais e documentação publicada.',
       recordsCount: (n) => `${n} REGISTOS`,
       filterAll: 'TODAS',
       filterExhibition: 'EXPOSIÇÃO',
       filterPublication: 'PUBLICAÇÃO',
       enquiryDialogTitle: 'Contacto de Estúdio',
-      enquiryEyebrow: 'PISO B2 — CONTACTAR VOLKER SCHNÜTTGEN',
+      enquiryEyebrow: 'PISO B2 — CONTACTO',
       enquiryTitle: 'Enviar Pedido',
-      enquiryMeta:
-        'Contacto direto do estúdio: mail@volker-schnuettgen.com · Sintra, Portugal.',
-      enquiryPreparedTitle: 'Pedido preparado',
+      enquiryMeta: 'Contacto direto com o estúdio.',
+      enquiryPreparedTitle: 'Pedido enviado',
       enquiryPreparedBody: (name, subject) =>
-        `Obrigado, ${name}. A sua mensagem sobre ${subject.toLowerCase()} foi preparada para o estúdio em Sintra.`,
+        `Obrigado, ${name}. A sua mensagem sobre ${subject.toLowerCase()} foi enviada.`,
       nameLabel: 'NOME / INSTITUIÇÃO *',
       namePlaceholder: 'O seu nome ou instituição',
       emailLabel: 'ENDEREÇO DE EMAIL *',
@@ -773,23 +462,20 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       messageLabel: 'MENSAGEM *',
       messagePlaceholder:
         'Escreva o seu pedido relativo a exposições, obras ou visitas ao estúdio.',
-      studioNote: 'ESTÚDIO: [STUDIO] · SINTRA, PT',
       sendBtn: 'ENVIAR MENSAGEM',
       privacyTitle: 'Nota de Privacidade',
       privacyEyebrow: 'PISO B2 — AVISO LEGAL',
       privacyBody1:
-        'Este portfólio apresenta obras documentadas, exposições e a biografia de Volker Schnüttgen, escultor e artista de novos media radicado em Sintra, Portugal.',
+        'Este portfólio apresenta obras documentadas, exposições e arquivo de estúdio.',
       privacyBody2:
         'Os dados de contacto submetidos através de pedido são utilizados exclusivamente para responder a correspondência curatorial, institucional ou de galeria.',
-      privacyMeta:
-        'CONTACTO: MAIL@VOLKER-SCHNUETTGEN.COM · SINTRA, PORTUGAL',
     },
   },
 
   de: {
     sidebar: {
       ariaNav: 'Navigation der Portfolio-Bereiche',
-      ariaHome: 'Volker Schnüttgen — Zurück zum Index',
+      ariaHome: 'Zurück zum Index',
       elevation: 'HÖHE',
       floors: {
         index: 'INDEX',
@@ -800,47 +486,16 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         contact: 'KONTAKT',
       },
     },
-    hero: {
-      role: 'BILDHAUER · MEDIENKÜNSTLER',
-      origin: 'ATTENDORN, 1961 / SINTRA, PORTUGAL',
-    },
     portfolio: {
-      eyebrow: 'INDEX 01–04 — PORTFOLIO',
+      eyebrow: 'INDEX — PORTFOLIO',
       title: 'Portfolio',
-      subtitle:
-        'Vier Kategorien aus Stein, Holz, Stahl und neuen Medien. Wählen Sie ein Medium zur Werkauswahl.',
+      subtitle: 'Wählen Sie eine Kategorie, um veröffentlichte Werke anzuzeigen.',
       allWorksBtn: 'ALLE WERKE',
-      catalogueEyebrow: 'PORTFOLIO 01–17 — WERKE',
+      catalogueEyebrow: 'PORTFOLIO — WERKE',
       catalogueSubtitle:
-        'Arbeiten aus Stein, Eichenholz, Stahl und Medieninstallation. Wählen Sie ein Werk für die vollständige Dokumentation.',
+        'Durchsuchen Sie die veröffentlichten Werke im Katalog. Wählen Sie ein Werk für die vollständige Dokumentation.',
       filters: {
         ALL: 'ALLE',
-        STONE: 'STEIN',
-        WOOD: 'HOLZ',
-        STEEL: 'STAHL',
-        'MEDIA / INSTALLATION': 'MEDIEN / INSTALLATION',
-      },
-      categories: {
-        STONE: {
-          title: 'Stein',
-          categoryLine: 'BILDHAUEREI · MONOLITHE & STEINARBEITEN',
-          metaLine: 'ARCHAISCHE FORM · SCHWERE · ORT',
-        },
-        WOOD: {
-          title: 'Holz',
-          categoryLine: 'EICHENHOLZ · STÄMME & GESCHNITZTE VOLUMEN',
-          metaLine: 'TERRITORIALES MATERIAL · EINSCHNITT',
-        },
-        STEEL: {
-          title: 'Stahl',
-          categoryLine: 'GEFALTETE FLÄCHEN · STRUKTURELLE SKULPTUR',
-          metaLine: 'GEOMETRISCHE SPANNUNG · OFFENER RAUM',
-        },
-        'MEDIA / INSTALLATION': {
-          title: 'Medien / Installation',
-          categoryLine: 'RAUMINSTALLATION · INTERAKTIVE MEDIEN',
-          metaLine: 'SKULPTUR · PERFORMANCE · KLANG',
-        },
       },
     },
     projectDetail: {
@@ -879,56 +534,13 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
     practice: {
       eyebrow: 'EBENE M — PRAXIS',
       title: 'Praxis',
-      subtitle:
-        'Bildhauerei, Installation, Performance, Druckgrafik und neue Medien zwischen Territorium und Raum.',
-      disciplines: {
-        sculpture: {
-          title: 'Bildhauerei',
-          description:
-            'Vorwiegend aus Eiche und Stein geformte Werke, die eng mit dem Territorium verbunden sind. Minimalistisch in der Form und aufmerksam im Detail setzt jede Skulptur ein Zeichen, markiert den Ort und öffnet einen symbolischen Raum zwischen archaischer Figuration und Dolmen-Geometrie.',
-          tags: ['EICHENHOLZ', 'STEIN', 'ARCHAISCHE FORM', 'SYMBOLISCHER RAUM'],
-        },
-        installation: {
-          title: 'Installation',
-          description:
-            'Räumliche Ensembles, in denen skulpturale Volumen einen ganzen Raum oder eine Landschaft strukturieren und durch Maßstab, Proportion und ruhige formale Spannung zur Entdeckung einladen.',
-          tags: ['RAUMGESTALTUNG', 'ORTSMARKIERUNG', 'PROPORTION', 'HABITAT'],
-        },
-        performance: {
-          title: 'Performance & Kooperation',
-          description:
-            'Interdisziplinäre Produktionen, die Skulptur mit Choreografie und Klang verbinden – exemplarisch in Habitat (2010), koproduziert mit dem Tanzkollektiv LaborGras im Radialsystem V, Berlin.',
-          tags: ['LABORGRAS', 'TANZ', 'KLANGRAUM', 'RADIALSYSTEM V'],
-        },
-        engraving: {
-          title: 'Druckgrafik / Gravur',
-          description:
-            'Verwurzelt in seinem ab 1982 an der Hochschule für Künste Bremen begonnenen Studium der Bildhauerei und Grafik, geprägt von präziser Linienführung, Einschnitt und Oberflächendisziplin.',
-          tags: ['BREMEN 1982', 'EINSCHNITT', 'OBERFLÄCHE', 'DRUCKGRAFIK'],
-        },
-        'new-media': {
-          title: 'Neue Medien',
-          description:
-            'Interaktive Systeme und zeitbasierte Arbeiten, geprägt durch das Stipendium der Stiftung Calouste Gulbenkian in Berlin (2004) und seinen Master in Medienkunst an der FBAUP (2008).',
-          tags: ['MEDIENKUNST', 'FBAUP 2008', 'BERLIN 2004', 'INTERAKTIV'],
-        },
-      },
     },
     studio: {
       eyebrow: 'EBENE 00 — BIOGRAFIE',
       title: 'Biografie',
-      subtitle: 'Seit 1993 in Sintra, Portugal.',
-      bio: '1961 in Attendorn, Deutschland, geboren, begann Volker Schnüttgen 1982 das Studium der Bildhauerei und Grafik an der Hochschule für Künste Bremen und schloss 2008 den Master in Medienkunst an der FBAUP ab. Ausgezeichnet mit einem Stipendium des portugiesischen Außenministeriums (1992), dem Kulturpreis des Kreises Olpe (1999), einem Stipendium der Stiftung Calouste Gulbenkian in Berlin (2004) sowie der Förderung durch den Hauptstadtkulturfonds Berlin (2010), lebt und arbeitet er seit 1993 dauerhaft in Sintra.',
       groundFloor: 'ERDGESCHOSS',
-      caption: 'ATELIER SINTRA — RAUMSTUDIE & ARCHIV',
       openShuttersAria: 'Atelier-Archivblenden öffnen',
       closeShuttersAria: 'Atelier-Archivblenden schließen',
-      statLabels: [
-        'GEBOREN IN ATTENDORN, DEUTSCHLAND',
-        'LEBT & ARBEITET IN SINTRA',
-        'DOZENT FÜR BILDHAUEREI AN DER FBAUP',
-        'AUSSTELLUNGEN & WETTBEWERBE SEIT',
-      ],
     },
     journal: {
       eyebrow: 'EBENE B1 — AUSSTELLUNGEN & PUBLIKATIONEN',
@@ -940,68 +552,6 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       categories: {
         EXHIBITION: 'AUSSTELLUNG',
         PUBLICATION: 'PUBLIKATION',
-      },
-      entries: {
-        'geography-of-mysteries': {
-          date: 'CENTRO CULTURAL DE CASCAIS',
-          title: 'A Geography of Mysteries — Centro Cultural de Cascais',
-          subtitle:
-            'Kuratiert von Helena Mendes Pereira (zet gallery). Strukturiert über vier eigenständige Räume mit spezifischen Werkserien von Volker Schnüttgen.',
-          creditLabel: 'KURATIERT VON',
-          creditValue: 'HELENA MENDES PEREIRA (ZET GALLERY)',
-          secondaryLabel: 'AUSSTELLUNGSORT',
-          secondaryValue: 'CENTRO CULTURAL DE CASCAIS',
-          introParagraphs: [
-            'Präsentiert im Centro Cultural de Cascais unter der Kuration von Helena Mendes Pereira (zet gallery), entfaltet sich A Geography of Mysteries über vier architektonisch getrennte Räume, jeweils getragen von einer eigenen Serie aus Skulpturen und Rauminstallationen.',
-            'Mit Eichenholz und Naturstein als unmittelbar ortsgebundenen Materialien begreift Volker Schnüttgen Skulptur als ein Zeichensystem, das Raum gliedert statt ihn zu füllen. Jeder Raum entwickelt seinen eigenen Rhythmus aus Masse, Intervall und Stille.',
-          ],
-          largeHeading: 'Vier Räume, eine räumliche Grammatik',
-          largeHeadingText:
-            'In den vier Ausstellungsräumen knüpfen Arbeiten aus geschnitzter Eiche und behauenem Stein an archaische Formen und die beständige Geometrie megalithischer Dolmen an – und laden die Besucher ein, jede Werkreihe als begehbares Territorium zu erleben.',
-          subHeading: 'Ortsgebundene Materialität',
-          subHeadingText:
-            'Minimalistisch in der Formensprache und präzise im Detail der Oberfläche bewahren die Arbeiten natürliche Holzmaserung, radiale Risse und Meißelspuren – und verwandeln physische Materie in ruhige Erinnerung.',
-        },
-        'dialogues-universonauta': {
-          date: 'KURATORISCHE ÜBUNG',
-          title: 'Dialogue(s) with a Universonauta — Volker Schnüttgen & Domingos Loureiro',
-          subtitle:
-            'Eine von Helena Mendes Pereira konzipierte kuratorische Begegnung zwischen Werken von Volker Schnüttgen und Domingos Loureiro.',
-          creditLabel: 'KURATIERT VON',
-          creditValue: 'HELENA MENDES PEREIRA',
-          secondaryLabel: 'KÜNSTLER',
-          secondaryValue: 'VOLKER SCHNÜTTGEN · DOMINGOS LOUREIRO',
-          introParagraphs: [
-            'Als kuratorisches Projekt von Helena Mendes Pereira konzipiert, bringt Dialogue(s) with a Universonauta die skulpturale Formensprache von Volker Schnüttgen in einen direkten Dialog mit der Arbeit von Domingos Loureiro.',
-            'Anstatt beide Positionen getrennt zu betrachten, spürt die Ausstellung gemeinsamen Fragen nach Geste, Oberflächenspannung und der Entstehung eines offenen symbolischen Raums zwischen Werk und Betrachter nach.',
-          ],
-          largeHeading: 'Einen gemeinsamen Dialog aufbauen',
-          largeHeadingText:
-            'Nebeneinander gestellt treten Schnüttgens geerdete Volumen aus Holz und Stein in einen Kontrapunkt zu Loureiros malerischen und räumlichen Untersuchungen – und offenbaren unerwartete Resonanzen von Maßstab, Rhythmus und Reduktion.',
-          subHeading: 'Form als Muster und Zeichen',
-          subHeadingText:
-            'Geprägt von Jahrzehnten des Austauschs zwischen Bildhauerei, Grafik und Medienkunst in Deutschland und Portugal stellt die Ausstellung Kunst als fortlaufende Begegnung in den Mittelpunkt.',
-        },
-        'monograph-1986-2021': {
-          date: '1986–2021',
-          title: 'Volker Schnüttgen: experiências técnico-poéticas de um escultor, obra (1986–2021)',
-          subtitle:
-            'Umfassende Monografie mit kritischen Texten von Gisela Rosenthal und weiteren Autoren über fünfunddreißig Jahre bildhauerischer und räumlicher Arbeit.',
-          creditLabel: 'TEXTE VON',
-          creditValue: 'GISELA ROSENTHAL & AUTOREN',
-          secondaryLabel: 'ARCHIVZEITRAUM',
-          secondaryValue: '1986 — 2021',
-          introParagraphs: [
-            'Volker Schnüttgen: experiências técnico-poéticas de um escultor, obra (1986–2021) versammelt fünfunddreißig Jahre Bildhauerei, Installationen im öffentlichen Raum, kollaborative Performances und Arbeiten in den neuen Medien in einem kritischen Gesamtband.',
-            'Ausgehend von seiner Ausbildung in Bildhauerei und Grafik an der Hochschule für Künste Bremen (1982) und frühen deutschen Steinarbeiten wie Der Steinsetzer (1989) verfolgt die Monografie seinen dauerhaften Umzug nach Sintra im Jahr 1993.',
-          ],
-          largeHeading: 'Zwischen Sintra, Porto und Berlin',
-          largeHeadingText:
-            'Neben dokumentierten Monolithen und Holzarbeiten beleuchtet die Publikation zentrale interdisziplinäre Stationen – darunter das Stipendium der Stiftung Calouste Gulbenkian in Berlin (2004), den Master in Medienkunst an der FBAUP (2008) sowie die Berliner Koproduktion Habitat im Radialsystem V (2010).',
-          subHeading: 'Fünfunddreißig Jahre technisch-poetischer Praxis',
-          subHeadingText:
-            'Bis hin zu jüngeren Werken wie Abrigo I e II (2019), O Bosque (Trindade) (2019) und Livros (2021) zeichnen die Essays von Gisela Rosenthal und Mitautoren Schnüttgens beständige Auseinandersetzung mit Materie, Erinnerung und Ort nach.',
-        },
       },
     },
     contact: {
@@ -1036,9 +586,9 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         messagePlaceholder:
           'Angaben zur Ausstellung, zum Ort, Zeitrahmen oder kuratorische Notizen.',
         submitBtn: 'ANFRAGE SENDEN',
-        confirmedTitle: 'Anfrage vorbereitet',
+        confirmedTitle: 'Anfrage gesendet',
         confirmedBody: (name, subject) =>
-          `Vielen Dank, ${name}. Ihre Anfrage zum Thema ${subject.toLowerCase()} wurde für das Atelier in Sintra vorbereitet.`,
+          `Vielen Dank, ${name}. Ihre Anfrage zum Thema ${subject.toLowerCase()} wurde an das Atelier übermittelt.`,
         newEnquiryBtn: 'NEUE ANFRAGE',
       },
       directContact: 'DIREKTKONTAKT',
@@ -1048,25 +598,24 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       representationRole: 'Galerievertretung',
       privacy: 'DATENSCHUTZ',
       adminPortal: 'ADMIN-BEREICH',
-      copyright: '© VOLKER SCHNÜTTGEN — SINTRA, PORTUGAL',
+      copyright: '© ATELIERARCHIV',
     },
     modals: {
       close: 'SCHLIESSEN',
       archiveEyebrow: 'EBENE B1 — AUSSTELLUNGEN & MONOGRAFIE',
       archiveTitle: 'Ausstellungen & Publikationen',
-      archiveSubtitle: 'Kuratorische Projekte und dokumentierte Werkmonografie.',
+      archiveSubtitle: 'Kuratorische Projekte und dokumentierte Publikationen.',
       recordsCount: (n) => `${n} EINTRÄGE`,
       filterAll: 'ALLE',
       filterExhibition: 'AUSSTELLUNG',
       filterPublication: 'PUBLIKATION',
       enquiryDialogTitle: 'Atelier-Anfrage',
-      enquiryEyebrow: 'EBENE B2 — KONTAKT VOLKER SCHNÜTTGEN',
+      enquiryEyebrow: 'EBENE B2 — KONTAKT',
       enquiryTitle: 'Anfrage senden',
-      enquiryMeta:
-        'Direktkontakt Atelier: mail@volker-schnuettgen.com · Sintra, Portugal.',
-      enquiryPreparedTitle: 'Anfrage vorbereitet',
+      enquiryMeta: 'Direkter Atelierkontakt.',
+      enquiryPreparedTitle: 'Anfrage gesendet',
       enquiryPreparedBody: (name, subject) =>
-        `Vielen Dank, ${name}. Ihre Nachricht zum Thema ${subject.toLowerCase()} wurde für das Atelier in Sintra vorbereitet.`,
+        `Vielen Dank, ${name}. Ihre Nachricht zum Thema ${subject.toLowerCase()} wurde gesendet.`,
       nameLabel: 'NAME / INSTITUTION *',
       namePlaceholder: 'Ihr Name oder Ihre Institution',
       emailLabel: 'E-MAIL-ADRESSE *',
@@ -1081,16 +630,13 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
       messageLabel: 'NACHRICHT *',
       messagePlaceholder:
         'Schreiben Sie Ihre Anfrage zu Ausstellungen, Werken oder Atelierbesuchen.',
-      studioNote: 'ATELIER: [STUDIO] · SINTRA, PT',
       sendBtn: 'NACHRICHT SENDEN',
       privacyTitle: 'Datenschutzhinweis',
       privacyEyebrow: 'EBENE B2 — RECHTLICHER HINWEIS',
       privacyBody1:
-        'Dieses Portfolio präsentiert dokumentierte Werke, Ausstellungen und die Biografie von Volker Schnüttgen, Bildhauer und Medienkünstler in Sintra, Portugal.',
+        'Dieses Portfolio präsentiert dokumentierte Werke, Ausstellungen und das Atelierarchiv.',
       privacyBody2:
         'Über das Kontaktformular übermittelte Angaben werden ausschließlich zur Beantwortung kuratorischer, institutioneller oder galeristischer Anfragen verwendet.',
-      privacyMeta:
-        'KONTAKT: MAIL@VOLKER-SCHNUETTGEN.COM · SINTRA, PORTUGAL',
     },
   },
 };
@@ -1098,7 +644,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
 export function getLocalizedCategory(
   category: PortfolioCategoryItem,
   language: Language,
-  staticCodePurged = false,
+  _staticCodePurged = true,
 ): PortfolioCategoryItem {
   if (language === 'en') return category;
 
@@ -1107,27 +653,18 @@ export function getLocalizedCategory(
       ? category.translations?.[language]
       : undefined;
 
-  const uiLoc = !staticCodePurged
-    ? UI_TRANSLATIONS[language].portfolio.categories[category.id]
-    : undefined;
+  if (!dbLoc) return category;
 
-  if (!dbLoc && !uiLoc) return category;
-
-  const pickField = (
-    dbVal: string | undefined,
-    uiVal: string | undefined,
-    liveVal: string,
-  ): string => {
+  const pickField = (dbVal: string | undefined, liveVal: string): string => {
     if (dbVal && dbVal.trim()) return dbVal.trim();
-    if (uiVal && uiVal.trim()) return uiVal.trim();
     return liveVal;
   };
 
   return {
     ...category,
-    title: pickField(dbLoc?.title, uiLoc?.title, category.title),
-    categoryLine: pickField(dbLoc?.categoryLine, uiLoc?.categoryLine, category.categoryLine),
-    metaLine: pickField(dbLoc?.metaLine, uiLoc?.metaLine, category.metaLine),
+    title: pickField(dbLoc.title, category.title),
+    categoryLine: pickField(dbLoc.categoryLine, category.categoryLine),
+    metaLine: pickField(dbLoc.metaLine, category.metaLine),
   };
 }
 
@@ -1136,7 +673,7 @@ export function getCategoryFilterLabel(
   language: Language,
   fallbackTitle?: string,
   category?: PortfolioCategoryItem,
-  staticCodePurged = false,
+  _staticCodePurged = true,
 ): string {
   if (categoryId === 'ALL') {
     return UI_TRANSLATIONS[language].portfolio.filters.ALL;
@@ -1147,12 +684,6 @@ export function getCategoryFilterLabel(
     if (dbTitle && dbTitle.trim()) {
       return dbTitle.trim().toUpperCase();
     }
-    if (!staticCodePurged) {
-      const uiFilter = UI_TRANSLATIONS[language].portfolio.filters[categoryId];
-      if (uiFilter) return uiFilter.toUpperCase();
-      const uiCatTitle = UI_TRANSLATIONS[language].portfolio.categories[categoryId]?.title;
-      if (uiCatTitle) return uiCatTitle.toUpperCase();
-    }
   }
 
   return (fallbackTitle || category?.title || categoryId).toUpperCase();
@@ -1161,7 +692,7 @@ export function getCategoryFilterLabel(
 export function getLocalizedJournalEntry(
   entry: JournalEntry,
   language: Language,
-  staticCodePurged = false,
+  _staticCodePurged = true,
 ): JournalEntry {
   if (language === 'en') return entry;
 
@@ -1170,65 +701,35 @@ export function getLocalizedJournalEntry(
       ? entry.translations?.[language]
       : undefined;
 
-  const uiLoc = !staticCodePurged
-    ? UI_TRANSLATIONS[language].journal.entries[entry.id]
-    : undefined;
+  if (!dbLoc) return entry;
 
-  if (!dbLoc && !uiLoc) return entry;
-
-  const pickField = (
-    dbVal: string | undefined,
-    uiVal: string | undefined,
-    liveVal: string,
-  ): string => {
+  const pickField = (dbVal: string | undefined, liveVal: string): string => {
     if (dbVal && dbVal.trim()) return dbVal.trim();
-    if (uiVal && uiVal.trim()) return uiVal.trim();
     return liveVal;
   };
 
   const localizedIntro =
-    dbLoc?.introParagraphs && dbLoc.introParagraphs.length > 0
+    dbLoc.introParagraphs && dbLoc.introParagraphs.length > 0
       ? dbLoc.introParagraphs
-      : uiLoc?.introParagraphs && uiLoc.introParagraphs.length > 0
-        ? uiLoc.introParagraphs
-        : entry.introParagraphs;
+      : entry.introParagraphs;
 
   const localizedDetails =
-    dbLoc?.details && dbLoc.details.length > 0 ? dbLoc.details : entry.details;
+    dbLoc.details && dbLoc.details.length > 0 ? dbLoc.details : entry.details;
 
   return {
     ...entry,
-    date: pickField(dbLoc?.date, uiLoc?.date, entry.date),
-    title: pickField(dbLoc?.title, uiLoc?.title, entry.title),
-    subtitle: pickField(dbLoc?.subtitle, uiLoc?.subtitle, entry.subtitle),
-    creditLabel: pickField(dbLoc?.creditLabel, uiLoc?.creditLabel, entry.creditLabel),
-    creditValue: pickField(dbLoc?.creditValue, uiLoc?.creditValue, entry.creditValue),
-    secondaryLabel: pickField(
-      dbLoc?.secondaryLabel,
-      uiLoc?.secondaryLabel,
-      entry.secondaryLabel,
-    ),
-    secondaryValue: pickField(
-      dbLoc?.secondaryValue,
-      uiLoc?.secondaryValue,
-      entry.secondaryValue,
-    ),
+    date: pickField(dbLoc.date, entry.date),
+    title: pickField(dbLoc.title, entry.title),
+    subtitle: pickField(dbLoc.subtitle, entry.subtitle),
+    creditLabel: pickField(dbLoc.creditLabel, entry.creditLabel),
+    creditValue: pickField(dbLoc.creditValue, entry.creditValue),
+    secondaryLabel: pickField(dbLoc.secondaryLabel, entry.secondaryLabel),
+    secondaryValue: pickField(dbLoc.secondaryValue, entry.secondaryValue),
     introParagraphs: localizedIntro,
-    largeHeading: pickField(dbLoc?.largeHeading, uiLoc?.largeHeading, entry.largeHeading),
-    largeHeadingText: pickField(
-      dbLoc?.largeHeadingText,
-      uiLoc?.largeHeadingText,
-      entry.largeHeadingText,
-    ),
-    subHeading: pickField(dbLoc?.subHeading, uiLoc?.subHeading, entry.subHeading),
-    subHeadingText: pickField(
-      dbLoc?.subHeadingText,
-      uiLoc?.subHeadingText,
-      entry.subHeadingText,
-    ),
+    largeHeading: pickField(dbLoc.largeHeading, entry.largeHeading),
+    largeHeadingText: pickField(dbLoc.largeHeadingText, entry.largeHeadingText),
+    subHeading: pickField(dbLoc.subHeading, entry.subHeading),
+    subHeadingText: pickField(dbLoc.subHeadingText, entry.subHeadingText),
     details: localizedDetails,
   };
 }
-
-
-

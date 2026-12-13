@@ -8,6 +8,7 @@ import {
   isServerlessOrProd,
   saveDbLoginAttempt,
 } from './db.ts';
+import { cleanEnvValue } from './env.ts';
 
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS_PER_IP = 5;
@@ -25,11 +26,11 @@ const memoryLoginAttempts = new Map<
 >();
 
 export function isSessionSecretConfigured(): boolean {
-  return Boolean(process.env.SESSION_SECRET?.trim());
+  return Boolean(cleanEnvValue(process.env.SESSION_SECRET));
 }
 
 export function getSessionSecret(): string | null {
-  const configured = process.env.SESSION_SECRET?.trim();
+  const configured = cleanEnvValue(process.env.SESSION_SECRET);
   if (configured) return configured;
 
   // Never fall back to an in-memory ephemeral secret in production or Vercel serverless.
@@ -44,7 +45,7 @@ export function getSessionSecret(): string | null {
 }
 
 export function isEnvPasscodeConfigured(): boolean {
-  return Boolean(process.env.ADMIN_PASSCODE?.trim());
+  return Boolean(cleanEnvValue(process.env.ADMIN_PASSCODE));
 }
 
 export interface AdminAuthState {
@@ -122,7 +123,7 @@ export async function getAdminAuthState(): Promise<AdminAuthState> {
  * ADMIN_PASSCODE or changing the stored credential invalidates all existing sessions.
  */
 async function getCredentialFingerprint(secret: string): Promise<string> {
-  const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+  const envPasscode = cleanEnvValue(process.env.ADMIN_PASSCODE);
   let material = '';
   if (envPasscode) {
     material = `env:${envPasscode}`;
@@ -140,7 +141,7 @@ async function getCredentialFingerprint(secret: string): Promise<string> {
 }
 
 export function verifyEnvPasscode(candidate: string): boolean {
-  const expected = process.env.ADMIN_PASSCODE?.trim();
+  const expected = cleanEnvValue(process.env.ADMIN_PASSCODE);
   if (!expected || candidate.length > 256) return false;
   const a = crypto.createHash('sha256').update(candidate).digest();
   const b = crypto.createHash('sha256').update(expected).digest();
@@ -412,7 +413,7 @@ export function verifySameOrigin(
     candidateHosts.add(req.headers.host.trim().toLowerCase());
   }
 
-  const appUrl = process.env.APP_URL?.trim();
+  const appUrl = cleanEnvValue(process.env.APP_URL);
   if (appUrl) {
     try {
       candidateHosts.add(new URL(appUrl).host.toLowerCase());

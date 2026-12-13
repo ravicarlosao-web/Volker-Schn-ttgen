@@ -61,7 +61,7 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
 
   return (
     <section
-      aria-label="Hero — Volker Schnüttgen"
+      aria-label={wordmarkText ? `Hero — ${wordmarkText}` : 'Portfolio Hero'}
       className="sticky top-0 z-0 h-[100svh] w-full bg-black text-white pt-[74px] md:pt-8 pb-20 lg:pb-28 px-5 sm:px-8 lg:px-12 overflow-hidden"
     >
       {/* Full-Bleed Hero Photograph Crossfade Slideshow */}

@@ -7,6 +7,7 @@ import {
   type SiteStatItem,
 } from '../src/data/siteContent.ts';
 import { isCloudinaryConfigured, isTrustedCloudinaryUrl } from './cloudinary.ts';
+import { cleanEnvValue, normalizeAssetUrl } from './env.ts';
 
 export function cleanString(
   value: unknown,
@@ -31,7 +32,7 @@ export function cleanString(
 
 export function normalizeAdminPath(raw?: string): string {
   const DEFAULT_PATH = '/atelier-vs-7k9m2x';
-  const trimmed = (raw || '').trim();
+  const trimmed = cleanEnvValue(raw);
   if (!trimmed) return DEFAULT_PATH;
   const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   const cleaned = withSlash.replace(/\/+$/, '');
@@ -55,9 +56,7 @@ export function isValidEmail(email: string): boolean {
 export function isBuiltInAssetPath(trimmed: string): boolean {
   if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
   if (trimmed.includes('..') || trimmed.includes('\\')) return false;
-  return (
-    trimmed.startsWith('/assets/') || trimmed.startsWith('/src/assets/')
-  );
+  return trimmed.startsWith('/assets/');
 }
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
@@ -81,8 +80,7 @@ function isPrivateOrLoopbackHost(hostname: string): boolean {
 }
 
 export function isSafeAssetUrl(value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  const trimmed = value.trim();
+  const trimmed = normalizeAssetUrl(value);
   if (!trimmed || trimmed.length > 1200) return false;
 
   const lower = trimmed.toLowerCase();

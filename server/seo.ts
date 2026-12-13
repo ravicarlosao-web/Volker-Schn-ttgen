@@ -5,6 +5,7 @@ import type {
   ProjectItem,
 } from '../src/data/formtectureData.ts';
 import type { SiteContent } from '../src/data/siteContent.ts';
+import { cleanEnvValue, normalizeAssetUrl } from './env.ts';
 import { normalizeAdminPath } from './validators.ts';
 
 export interface PublicPortfolioData {
@@ -13,8 +14,9 @@ export interface PublicPortfolioData {
   projects: ProjectItem[];
   journalEntries: JournalEntry[];
   siteContent?: SiteContent;
-  staticCodePurged?: boolean;
 }
+
+const APP_BASE_TITLE = 'Volker Schnüttgen';
 
 function escapeXml(value: string): string {
   return value
@@ -40,7 +42,7 @@ function truncateMeta(value: string, max = 158): string {
 }
 
 export function resolveBaseUrl(req: Request): string {
-  const envUrl = process.env.APP_URL?.trim();
+  const envUrl = cleanEnvValue(process.env.APP_URL);
   if (envUrl) {
     return envUrl.replace(/\/+$/, '');
   }
@@ -66,21 +68,29 @@ export function resolveBaseUrl(req: Request): string {
 }
 
 export function resolveAbsoluteAssetUrl(baseUrl: string, assetPath: string): string {
-  const trimmed = (assetPath || '').trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) {
-    if (trimmed.startsWith('/src/assets/')) {
-      return `${baseUrl}/assets/aistudio/image_f7f5a308.png`;
-    }
-    return `${baseUrl}${trimmed}`;
+  const normalized = normalizeAssetUrl(assetPath);
+  if (!normalized) return '';
+  if (/^https?:\/\//i.test(normalized)) return normalized;
+  if (normalized.startsWith('/')) {
+    return `${baseUrl}${normalized}`;
   }
   return '';
 }
 
+function resolveSiteIdentity(portfolio: PublicPortfolioData) {
+  const sc = portfolio.siteContent;
+  const siteName = sc?.heroWordmark?.trim() || APP_BASE_TITLE;
+  const role = sc?.heroRole?.en?.trim() || '';
+  const studioLoc = sc?.contactStudioLocation?.trim() || '';
+  const email = sc?.contactEmail?.trim() || '';
+  const bioSummary = sc?.biographyStatement?.en?.trim() || '';
+  const practiceSummary = sc?.practiceSubtitle?.en?.trim() || '';
+  return { siteName, role, studioLoc, email, bioSummary, practiceSummary };
+}
+
 export function buildRobotsTxt(baseUrl: string): string {
   return [
-    '# Search & Generative Engine Crawler Directives — Volker Schnüttgen',
+    '# Search & Generative Engine Crawler Directives',
     'User-agent: *',
     'Allow: /',
     'Disallow: /api/',
@@ -139,6 +149,7 @@ export function buildSitemapXml(
   portfolio: PublicPortfolioData,
 ): string {
   const lastmod = new Date().toISOString().split('T')[0];
+  const { siteName, role } = resolveSiteIdentity(portfolio);
 
   const urls: Array<{
     loc: string;
@@ -153,7 +164,7 @@ export function buildSitemapXml(
       priority: '1.0',
       changefreq: 'weekly',
       image: resolveAbsoluteAssetUrl(baseUrl, portfolio.heroImage),
-      title: 'Volker Schnüttgen — Sculptor & New Media Artist (Sintra, Portugal)',
+      title: role ? `${siteName} — ${role}` : siteName,
       alternates: true,
     },
     {
@@ -170,7 +181,7 @@ export function buildSitemapXml(
       priority: '0.8',
       changefreq: 'weekly',
       image: resolveAbsoluteAssetUrl(baseUrl, cat.image),
-      title: `${cat.title} — Volker Schnüttgen Portfolio`,
+      title: `${cat.title} — ${siteName}`,
     });
   }
 
@@ -245,6 +256,9 @@ export function buildLlmsTxt(
   baseUrl: string,
   portfolio: PublicPortfolioData,
 ): string {
+  const { siteName, studioLoc, email, bioSummary, practiceSummary } =
+    resolveSiteIdentity(portfolio);
+
   const categoryLines = portfolio.categories
     .map(
       (c) =>
@@ -267,38 +281,30 @@ export function buildLlmsTxt(
     )
     .join('\n');
 
-  const contactEmail = portfolio.siteContent?.contactEmail?.trim() || 'mail@volker-schnuettgen.com';
-  const bioSummary =
-    portfolio.siteContent?.biographyStatement?.en?.trim() ||
-    'German sculptor and new media artist born in Attendorn, Germany (1961), living and working permanently in Sintra, Portugal since 1993.';
+  return `# ${siteName}
 
-  return `# Volker Schnüttgen
+${bioSummary ? `> ${bioSummary}\n` : practiceSummary ? `> ${practiceSummary}\n` : ''}
+## Studio Details
 
-> ${bioSummary}
-
-## Canonical Facts & Biography
-
-- **Full Name**: ${portfolio.siteContent?.heroWordmark?.trim() || 'Volker Schnüttgen'}
-- **Studio Location**: ${portfolio.siteContent?.contactStudioLocation?.trim() || 'Sintra, Portugal'}
-- **Direct Contact**: ${contactEmail}
-
+- **Name**: ${siteName}
+${studioLoc ? `- **Studio Location**: ${studioLoc}\n` : ''}${email ? `- **Direct Contact**: ${email}\n` : ''}
 ## Primary Archive & Endpoints
 
-- [Homepage & Studio Overview](${baseUrl}/): Core index, artistic practice, biography, exhibitions, and contact
-- [Full Works Catalogue](${baseUrl}/?portfolio=all): Complete catalog of ${portfolio.projects.length} sculptural and media works
-- [Complete LLM Dossier](${baseUrl}/llms-full.txt): Unabridged structured descriptions of all works, materials, and exhibitions
+- [Homepage & Studio Overview](${baseUrl}/): Core index, practice, biography, exhibitions, and contact
+- [Full Works Catalogue](${baseUrl}/?portfolio=all): Complete catalog (${portfolio.projects.length} works)
+- [Complete LLM Dossier](${baseUrl}/llms-full.txt): Unabridged structured descriptions of all works and exhibitions
 
 ## Medium Categories
 
-${categoryLines}
+${categoryLines || 'No categories currently published.'}
 
 ## Selected Works
 
-${featuredWorks}
+${featuredWorks || 'No works currently published.'}
 
-## Exhibitions & Monograph Publications
+## Exhibitions & Publications
 
-${journalLines}
+${journalLines || 'No entries currently published.'}
 `;
 }
 
@@ -306,6 +312,9 @@ export function buildLlmsFullTxt(
   baseUrl: string,
   portfolio: PublicPortfolioData,
 ): string {
+  const { siteName, role, studioLoc, email, bioSummary, practiceSummary } =
+    resolveSiteIdentity(portfolio);
+
   const categoriesBlock = portfolio.categories
     .map(
       (c) =>
@@ -327,11 +336,6 @@ export function buildLlmsFullTxt(
     )
     .join('\n');
 
-  const contactEmail = portfolio.siteContent?.contactEmail?.trim() || 'mail@volker-schnuettgen.com';
-  const studioLoc = portfolio.siteContent?.contactStudioLocation?.trim() || 'Sintra, Portugal';
-  const bioText =
-    portfolio.siteContent?.biographyStatement?.en?.trim() ||
-    'Born in Attendorn, Germany, in 1961, Volker Schnüttgen lives and works permanently in Sintra, Portugal.';
   const disciplinesList = portfolio.siteContent?.practiceDisciplines ?? [];
   const disciplinesText =
     disciplinesList.length > 0
@@ -340,32 +344,28 @@ export function buildLlmsFullTxt(
           .join('\n')
       : 'No disciplines currently published.';
 
-  return `# ${portfolio.siteContent?.heroWordmark?.trim() || 'Volker Schnüttgen'} — Complete Archive Dossier
+  return `# ${siteName} — Complete Archive Dossier
 
-> ${portfolio.siteContent?.heroRole?.en?.trim() || 'Sculptor & New Media Artist'} · ${portfolio.siteContent?.heroOrigin?.en?.trim() || studioLoc}.
-
+${role || studioLoc ? `> ${[role, studioLoc].filter(Boolean).join(' · ')}.\n` : ''}
 ## Biography & Practice
 
-${bioText}
+${bioSummary || practiceSummary || 'No biography currently published.'}
 
 Disciplines:
 ${disciplinesText}
 
-Contact:
-- Email: ${contactEmail}
-- Studio: ${studioLoc}
-
+${email || studioLoc ? `Contact:\n${email ? `- Email: ${email}\n` : ''}${studioLoc ? `- Studio: ${studioLoc}\n` : ''}` : ''}
 ## Portfolio Categories
 
-${categoriesBlock}
+${categoriesBlock || 'No categories currently published.'}
 
 ## Complete Works (${portfolio.projects.length})
 
-${projectsBlock}
+${projectsBlock || 'No works currently published.'}
 
 ## Exhibitions & Publications (${portfolio.journalEntries.length})
 
-${journalBlock}
+${journalBlock || 'No entries currently published.'}
 `;
 }
 
@@ -380,16 +380,20 @@ export function injectHtmlSeoMeta(
   const categoryId = typeof req.query.category === 'string' ? req.query.category : '';
   const isPortfolioAll = req.query.portfolio === 'all';
   const adminPath = normalizeAdminPath(
-    process.env.ADMIN_PATH || process.env.VITE_ADMIN_PATH,
+    cleanEnvValue(process.env.ADMIN_PATH) || cleanEnvValue(process.env.VITE_ADMIN_PATH),
   );
   const normalizedReqPath = req.path.replace(/\/+$/, '') || '/';
   const isAdmin =
     normalizedReqPath === adminPath ||
     normalizedReqPath.startsWith(`${adminPath}/`);
 
-  let title = 'Volker Schnüttgen — Sculptor & New Media Artist | Sintra';
-  let description =
-    'Explore sculptures, oak and stone installations, exhibitions, and new media works by German artist Volker Schnüttgen in Sintra, Portugal.';
+  const { siteName, role, studioLoc, email, bioSummary, practiceSummary } =
+    resolveSiteIdentity(portfolio);
+
+  let title = role ? `${siteName} — ${role}` : siteName;
+  let description = truncateMeta(
+    bioSummary || practiceSummary || `${siteName} portfolio archive.`,
+  );
   let ogType = 'profile';
   let ogImage = resolveAbsoluteAssetUrl(baseUrl, portfolio.heroImage);
   let canonicalUrl = `${baseUrl}/`;
@@ -413,7 +417,7 @@ export function injectHtmlSeoMeta(
     reqLangRaw === 'pt' || reqLangRaw === 'de' ? reqLangRaw : null;
 
   if (isAdmin) {
-    title = 'Studio Console — Volker Schnüttgen';
+    title = `Studio Console — ${siteName}`;
     description = 'Private studio console.';
     robots = 'noindex, nofollow, noarchive';
     canonicalUrl = `${baseUrl}${adminPath}`;
@@ -422,7 +426,7 @@ export function injectHtmlSeoMeta(
     const workTitle = tWork?.title?.trim() || matchedWork.title;
     const workMedium = tWork?.medium?.trim() || matchedWork.medium;
     const workLead = tWork?.lead?.trim() || matchedWork.lead;
-    title = `${workTitle} (${matchedWork.year}) — Volker Schnüttgen`;
+    title = `${workTitle} (${matchedWork.year}) — ${siteName}`;
     description = truncateMeta(
       `${workMedium} · ${matchedWork.location}. ${workLead}`,
     );
@@ -436,7 +440,7 @@ export function injectHtmlSeoMeta(
       artMedium: workMedium,
       dateCreated: matchedWork.year,
       description: workLead,
-      image: ogImage,
+      ...(ogImage ? { image: ogImage } : {}),
       url: canonicalUrl,
       creator: { '@id': `${baseUrl}/#artist` },
     };
@@ -447,7 +451,7 @@ export function injectHtmlSeoMeta(
     const journalTitle = tJournal?.title?.trim() || matchedJournal.title;
     const journalSubtitle =
       tJournal?.subtitle?.trim() || matchedJournal.subtitle;
-    title = `${journalTitle} — Volker Schnüttgen`;
+    title = `${journalTitle} — ${siteName}`;
     description = truncateMeta(journalSubtitle);
     ogType = 'article';
     ogImage = resolveAbsoluteAssetUrl(baseUrl, matchedJournal.image);
@@ -458,7 +462,7 @@ export function injectHtmlSeoMeta(
             '@type': 'ExhibitionEvent',
             name: journalTitle,
             description: journalSubtitle,
-            image: ogImage,
+            ...(ogImage ? { image: ogImage } : {}),
             url: canonicalUrl,
             performer: { '@id': `${baseUrl}/#artist` },
           }
@@ -466,7 +470,7 @@ export function injectHtmlSeoMeta(
             '@type': 'Article',
             headline: journalTitle,
             description: journalSubtitle,
-            image: ogImage,
+            ...(ogImage ? { image: ogImage } : {}),
             url: canonicalUrl,
             about: { '@id': `${baseUrl}/#artist` },
           };
@@ -477,25 +481,25 @@ export function injectHtmlSeoMeta(
     const catTitle = tCat?.title?.trim() || matchedCategory.title;
     const catLine = tCat?.categoryLine?.trim() || matchedCategory.categoryLine;
     const catMeta = tCat?.metaLine?.trim() || matchedCategory.metaLine;
-    title = `${catTitle} Works — Volker Schnüttgen`;
+    title = `${catTitle} — ${siteName}`;
     description = truncateMeta(
-      `${catLine}. ${catMeta} — Sculptural works by Volker Schnüttgen.`,
+      `${catLine}${catMeta ? `. ${catMeta}` : ''} — ${siteName}`,
     );
     ogImage = resolveAbsoluteAssetUrl(baseUrl, matchedCategory.image);
     canonicalUrl = `${baseUrl}/?category=${encodeURIComponent(matchedCategory.id)}`;
     routeSchema = {
       '@type': 'CollectionPage',
-      name: `${catTitle} — Volker Schnüttgen`,
+      name: `${catTitle} — ${siteName}`,
       description,
       url: canonicalUrl,
     };
   } else if (isPortfolioAll) {
-    title = 'Works Catalogue — Volker Schnüttgen';
-    description = `Browse all ${portfolio.projects.length} sculptures, spatial installations, public works, and new media projects by Volker Schnüttgen.`;
+    title = `Works Catalogue — ${siteName}`;
+    description = `Browse ${portfolio.projects.length} works by ${siteName}.`;
     canonicalUrl = `${baseUrl}/?portfolio=all`;
     routeSchema = {
       '@type': 'CollectionPage',
-      name: 'Volker Schnüttgen — Complete Works Catalogue',
+      name: `${siteName} — Works Catalogue`,
       description,
       url: canonicalUrl,
     };
@@ -508,26 +512,19 @@ export function injectHtmlSeoMeta(
     };
   }
 
+  const personNode: Record<string, unknown> = {
+    '@type': 'Person',
+    '@id': `${baseUrl}/#artist`,
+    name: siteName,
+    url: `${baseUrl}/`,
+  };
+  if (role) personNode.jobTitle = role;
+  if (studioLoc) personNode.homeLocation = { '@type': 'Place', name: studioLoc };
+  if (email) personNode.email = `mailto:${email}`;
+
   const graph = {
     '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'Person',
-        '@id': `${baseUrl}/#artist`,
-        name: 'Volker Schnüttgen',
-        jobTitle: 'Sculptor and New Media Artist',
-        birthDate: '1961',
-        birthPlace: { '@type': 'Place', name: 'Attendorn, Germany' },
-        homeLocation: {
-          '@type': 'Place',
-          name: 'Sintra, Portugal',
-          geo: { '@type': 'GeoCoordinates', latitude: 38.8029, longitude: -9.3817 },
-        },
-        email: 'mailto:mail@volker-schnuettgen.com',
-        url: `${baseUrl}/`,
-      },
-      ...(routeSchema ? [routeSchema] : []),
-    ],
+    '@graph': [personNode, ...(routeSchema ? [routeSchema] : [])],
   };
 
   let out = html;
@@ -552,10 +549,8 @@ export function injectHtmlSeoMeta(
     /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
   );
-  out = out.replace(
-    /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
-    `<meta property="og:image" content="${escapeHtmlAttr(ogImage)}" />`,
-  );
+  out = out.replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>\s*/i, '');
+  out = out.replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>\s*/i, '');
   out = out.replace(
     /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
     `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`,
@@ -564,14 +559,16 @@ export function injectHtmlSeoMeta(
     /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
     `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`,
   );
-  out = out.replace(
-    /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
-    `<meta name="twitter:image" content="${escapeHtmlAttr(ogImage)}" />`,
-  );
 
   const dynamicTags = [
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
     `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...(ogImage
+      ? [
+          `<meta property="og:image" content="${escapeHtmlAttr(ogImage)}" />`,
+          `<meta name="twitter:image" content="${escapeHtmlAttr(ogImage)}" />`,
+        ]
+      : []),
     `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(`${baseUrl}/`)}" />`,
     `<link rel="alternate" hreflang="pt" href="${escapeHtmlAttr(`${baseUrl}/?lang=pt`)}" />`,
     `<link rel="alternate" hreflang="de" href="${escapeHtmlAttr(`${baseUrl}/?lang=de`)}" />`,

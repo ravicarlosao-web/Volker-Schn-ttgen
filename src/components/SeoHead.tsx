@@ -5,6 +5,7 @@ import type {
   PortfolioCategoryId,
   ProjectItem,
 } from '../data/formtectureData';
+import { pickLocalizedText } from '../data/siteContent';
 import { type Language, useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedProject } from '../i18n/projectTranslations';
 import {
@@ -20,100 +21,10 @@ interface SeoHeadProps {
   selectedEntry: JournalEntry | null;
 }
 
-const HOME_META: Record<
-  Language,
-  { title: string; description: string; locale: string }
-> = {
-  en: {
-    title: 'Volker Schnüttgen — Sculptor & New Media Artist | Sintra',
-    description:
-      'Explore sculptures, oak and stone installations, exhibitions, and new media works by German artist Volker Schnüttgen in Sintra, Portugal.',
-    locale: 'en_US',
-  },
-  pt: {
-    title: 'Volker Schnüttgen — Escultor & Artista Multimédia | Sintra',
-    description:
-      'Explore esculturas em carvalho e pedra, instalações espaciais, exposições e obras de novos media de Volker Schnüttgen em Sintra, Portugal.',
-    locale: 'pt_PT',
-  },
-  de: {
-    title: 'Volker Schnüttgen — Bildhauer & Medienkünstler | Sintra',
-    description:
-      'Entdecken Sie Skulpturen aus Eiche und Stein, Rauminstallationen, Ausstellungen und Medienkunst von Volker Schnüttgen in Sintra, Portugal.',
-    locale: 'de_DE',
-  },
-};
-
-const FAQ_BY_LANGUAGE: Record<
-  Language,
-  Array<{ question: string; answer: string }>
-> = {
-  en: [
-    {
-      question: 'Who is Volker Schnüttgen?',
-      answer:
-        'Volker Schnüttgen (born 1961 in Attendorn, Germany) is a contemporary sculptor and new media artist living and working permanently in Sintra, Portugal since 1993. He trained at the Bremen University of Arts (1982) and completed a Master Degree in Media Art at FBAUP (2008).',
-    },
-    {
-      question: 'What materials and mediums does Volker Schnüttgen work with?',
-      answer:
-        'His works are shaped primarily in territorial oak timber, stone, and folded steel, alongside spatial installations, engraving, collaborative choreography/sound performances such as Habitat (2010), and interactive new media.',
-    },
-    {
-      question: 'Where is Volker Schnüttgen’s studio located?',
-      answer:
-        'His studio has been based permanently in Sintra, Portugal since 1993. From 2010 to 2016 he also served as Sculpture Professor at the Faculty of Fine Arts, University of Porto (FBAUP).',
-    },
-    {
-      question: 'How can I enquire about exhibitions, commissions, or acquisitions?',
-      answer:
-        'Curatorial, institutional, commission, and acquisition enquiries can be submitted via the Contact section or directly at mail@volker-schnuettgen.com.',
-    },
-  ],
-  pt: [
-    {
-      question: 'Quem é Volker Schnüttgen?',
-      answer:
-        'Volker Schnüttgen (nascido em 1961 em Attendorn, Alemanha) é escultor e artista de novos media radicado permanentemente em Sintra, Portugal, desde 1993. Formou-se em escultura e gravura em Bremen (1982) e concluiu o Mestrado em Arte Multimédia na FBAUP (2008).',
-    },
-    {
-      question: 'Que materiais e meios utiliza na sua obra?',
-      answer:
-        'Trabalha sobretudo com madeira de carvalho ligada ao território, pedra natural e aço, além de instalações espaciais, gravura, performances interdisciplinares como Habitat (2010) e arte multimédia interativa.',
-    },
-    {
-      question: 'Onde se localiza o estúdio de Volker Schnüttgen?',
-      answer:
-        'O seu estúdio localiza-se permanentemente em Sintra, Portugal, desde 1993. Entre 2010 e 2016 foi também Professor de Escultura na FBAUP, no Porto.',
-    },
-    {
-      question: 'Como contactar para exposições, encomendas ou aquisições?',
-      answer:
-        'Pedidos curatoriais, institucionais, de encomenda ou aquisição podem ser enviados através da secção de Contacto do site ou para mail@volker-schnuettgen.com.',
-    },
-  ],
-  de: [
-    {
-      question: 'Wer ist Volker Schnüttgen?',
-      answer:
-        'Volker Schnüttgen (geboren 1961 in Attendorn, Deutschland) ist Bildhauer und Medienkünstler und lebt und arbeitet seit 1993 dauerhaft in Sintra, Portugal. Er studierte ab 1982 in Bremen und schloss 2008 den Master in Medienkunst an der FBAUP ab.',
-    },
-    {
-      question: 'Mit welchen Materialien und Medien arbeitet Volker Schnüttgen?',
-      answer:
-        'Im Zentrum stehen Skulpturen aus Eichenholz, Naturstein und gefaltetem Stahl sowie Rauminstallationen, Druckgrafik, interdisziplinäre Performance-Projekte wie Habitat (2010) und interaktive Medienkunst.',
-    },
-    {
-      question: 'Wo befindet sich das Atelier von Volker Schnüttgen?',
-      answer:
-        'Sein Atelier befindet sich seit 1993 dauerhaft in Sintra, Portugal. Von 2010 bis 2016 lehrte er zudem als Dozent für Bildhauerei an der FBAUP in Porto.',
-    },
-    {
-      question: 'Wie kann man für Ausstellungen, Aufträge oder Ankäufe Kontakt aufnehmen?',
-      answer:
-        'Kuratorische, institutionelle, Auftrags- oder Erwerbsanfragen können über den Bereich Kontakt oder per E-Mail an mail@volker-schnuettgen.com gesendet werden.',
-    },
-  ],
+const OG_LOCALE_BY_LANGUAGE: Record<Language, string> = {
+  en: 'en_US',
+  pt: 'pt_PT',
+  de: 'de_DE',
 };
 
 function upsertMeta(
@@ -153,13 +64,13 @@ function truncateDesc(text: string, max = 158): string {
 }
 
 function toAbsoluteUrl(origin: string, assetPath: string): string {
-  const trimmed = assetPath.trim();
+  let trimmed = assetPath.trim();
   if (!trimmed) return '';
+  if (/^http:\/\/res\.cloudinary\.com\//i.test(trimmed)) {
+    trimmed = `https://${trimmed.slice(7)}`;
+  }
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (trimmed.startsWith('/')) {
-    if (trimmed.startsWith('/src/assets/')) {
-      return '';
-    }
     return `${origin}${trimmed}`;
   }
   return '';
@@ -177,10 +88,25 @@ export function SeoHead({
 
   useEffect(() => {
     const origin = window.location.origin;
-    const baseMeta = HOME_META[language];
+    const ogLocale = OG_LOCALE_BY_LANGUAGE[language];
+    const artistName = siteContent.heroWordmark.trim() || 'Portfolio';
+    const roleLabel = pickLocalizedText(siteContent.heroRole, language);
+    const bioStatement = pickLocalizedText(siteContent.biographyStatement, language);
+    const bioSubtitle = pickLocalizedText(siteContent.biographySubtitle, language);
+    const practiceSubtitle = pickLocalizedText(siteContent.practiceSubtitle, language);
+    const studioLocation = siteContent.contactStudioLocation.trim();
+    const contactEmail = siteContent.contactEmail.trim();
+    const studioName = siteContent.contactStudioName.trim();
 
-    let pageTitle = baseMeta.title;
-    let pageDescription = baseMeta.description;
+    const defaultHomeTitle = roleLabel
+      ? `${artistName} — ${roleLabel}`
+      : artistName;
+    const defaultHomeDesc = truncateDesc(
+      bioStatement || practiceSubtitle || bioSubtitle || `${artistName} portfolio`,
+    );
+
+    let pageTitle = defaultHomeTitle;
+    let pageDescription = defaultHomeDesc;
     let ogType = 'profile';
     let ogImage = toAbsoluteUrl(origin, heroImage);
     let canonical = `${origin}/`;
@@ -204,14 +130,14 @@ export function SeoHead({
     const extraGraph: Array<Record<string, unknown>> = [];
 
     if (isAdminRoute) {
-      pageTitle = 'Studio Console — Volker Schnüttgen';
+      pageTitle = `Studio Console — ${artistName}`;
       pageDescription = 'Private studio console.';
       robots = 'noindex, nofollow, noarchive';
       canonical = `${origin}${ADMIN_ROUTE_PATH}`;
     } else if (locProject) {
-      pageTitle = `${locProject.title} (${locProject.year}) — Volker Schnüttgen`;
+      pageTitle = `${locProject.title}${locProject.year ? ` (${locProject.year})` : ''} — ${artistName}`;
       pageDescription = truncateDesc(
-        `${locProject.medium} · ${locProject.location}. ${locProject.lead}`,
+        [locProject.medium, locProject.location, locProject.lead].filter(Boolean).join(' · '),
       );
       ogType = 'article';
       ogImage = toAbsoluteUrl(origin, locProject.image);
@@ -224,7 +150,7 @@ export function SeoHead({
           artMedium: locProject.medium,
           dateCreated: locProject.year,
           description: locProject.lead,
-          image: ogImage,
+          ...(ogImage ? { image: ogImage } : {}),
           url: canonical,
           inLanguage: language,
           creator: { '@id': `${origin}/#artist` },
@@ -232,14 +158,14 @@ export function SeoHead({
         {
           '@type': 'BreadcrumbList',
           itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Volker Schnüttgen', item: `${origin}/` },
+            { '@type': 'ListItem', position: 1, name: artistName, item: `${origin}/` },
             { '@type': 'ListItem', position: 2, name: 'Portfolio', item: `${origin}/?portfolio=all` },
             { '@type': 'ListItem', position: 3, name: locProject.title, item: canonical },
           ],
         },
       );
     } else if (locEntry) {
-      pageTitle = `${locEntry.title} — Volker Schnüttgen`;
+      pageTitle = `${locEntry.title} — ${artistName}`;
       pageDescription = truncateDesc(locEntry.subtitle);
       ogType = 'article';
       ogImage = toAbsoluteUrl(origin, locEntry.image);
@@ -250,7 +176,7 @@ export function SeoHead({
               '@type': 'ExhibitionEvent',
               name: locEntry.title,
               description: locEntry.subtitle,
-              image: ogImage,
+              ...(ogImage ? { image: ogImage } : {}),
               url: canonical,
               inLanguage: language,
               performer: { '@id': `${origin}/#artist` },
@@ -259,7 +185,7 @@ export function SeoHead({
               '@type': 'Article',
               headline: locEntry.title,
               description: locEntry.subtitle,
-              image: ogImage,
+              ...(ogImage ? { image: ogImage } : {}),
               url: canonical,
               inLanguage: language,
               about: { '@id': `${origin}/#artist` },
@@ -267,23 +193,23 @@ export function SeoHead({
         {
           '@type': 'BreadcrumbList',
           itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Volker Schnüttgen', item: `${origin}/` },
+            { '@type': 'ListItem', position: 1, name: artistName, item: `${origin}/` },
             { '@type': 'ListItem', position: 2, name: locEntry.title, item: canonical },
           ],
         },
       );
     } else if (catalogueCategory !== null) {
       if (locCat) {
-        pageTitle = `${locCat.title} — Volker Schnüttgen Portfolio`;
+        pageTitle = `${locCat.title} — ${artistName}`;
         pageDescription = truncateDesc(
-          `${locCat.categoryLine}. ${locCat.metaLine} — Works by Volker Schnüttgen.`,
+          [locCat.categoryLine, locCat.metaLine].filter(Boolean).join('. '),
         );
         ogImage = toAbsoluteUrl(origin, locCat.image);
         canonical = `${origin}/?category=${encodeURIComponent(locCat.id)}`;
       } else {
-        pageTitle = 'Works Catalogue — Volker Schnüttgen';
+        pageTitle = `Works Catalogue — ${artistName}`;
         pageDescription = truncateDesc(
-          `Complete archive of ${projects.length} sculptures, spatial installations, public works, and new media works by Volker Schnüttgen.`,
+          `Archive of ${projects.length} works — ${artistName}.`,
         );
         canonical = `${origin}/?portfolio=all`;
       }
@@ -295,28 +221,13 @@ export function SeoHead({
         inLanguage: language,
       });
     } else {
-      const faqItems = FAQ_BY_LANGUAGE[language];
-      extraGraph.push(
-        {
-          '@type': 'ProfilePage',
-          name: baseMeta.title,
-          url: `${origin}/`,
-          inLanguage: language,
-          mainEntity: { '@id': `${origin}/#artist` },
-        },
-        {
-          '@type': 'FAQPage',
-          inLanguage: language,
-          mainEntity: faqItems.map((q) => ({
-            '@type': 'Question',
-            name: q.question,
-            acceptedAnswer: {
-              '@type': 'Answer',
-              text: q.answer,
-            },
-          })),
-        },
-      );
+      extraGraph.push({
+        '@type': 'ProfilePage',
+        name: defaultHomeTitle,
+        url: `${origin}/`,
+        inLanguage: language,
+        mainEntity: { '@id': `${origin}/#artist` },
+      });
     }
 
     document.title = pageTitle;
@@ -329,7 +240,7 @@ export function SeoHead({
       upsertMeta('property', 'og:image', ogImage);
     }
     upsertMeta('property', 'og:url', canonical);
-    upsertMeta('property', 'og:locale', baseMeta.locale);
+    upsertMeta('property', 'og:locale', ogLocale);
     upsertMeta('name', 'twitter:title', pageTitle);
     upsertMeta('name', 'twitter:description', pageDescription);
     if (ogImage) {
@@ -344,59 +255,35 @@ export function SeoHead({
       upsertLink('alternate', `${origin}/`, 'x-default');
     }
 
+    const disciplineNames = siteContent.practiceDisciplines
+      .map((d) => pickLocalizedText(d.title, language))
+      .filter(Boolean);
+
     const schemaGraph = {
       '@context': 'https://schema.org',
       '@graph': [
         {
           '@type': 'Person',
           '@id': `${origin}/#artist`,
-          name: 'Volker Schnüttgen',
-          jobTitle: 'Sculptor and New Media Artist',
-          birthDate: '1961',
-          birthPlace: { '@type': 'Place', name: 'Attendorn, Germany' },
-          homeLocation: {
-            '@type': 'Place',
-            name: 'Sintra, Portugal',
-            geo: {
-              '@type': 'GeoCoordinates',
-              latitude: 38.8029,
-              longitude: -9.3817,
-            },
-          },
-          email: `mailto:${siteContent.contactEmail.trim() || 'mail@volker-schnuettgen.com'}`,
+          name: artistName,
+          ...(roleLabel ? { jobTitle: roleLabel } : {}),
+          ...(studioLocation
+            ? { homeLocation: { '@type': 'Place', name: studioLocation } }
+            : {}),
+          ...(contactEmail ? { email: `mailto:${contactEmail}` } : {}),
           url: `${origin}/`,
-          knowsAbout: [
-            'Sculpture',
-            'Oak Wood Sculpture',
-            'Stone Sculpture',
-            'Spatial Installation',
-            'New Media Art',
-            'Engraving',
-            'Public Art',
-          ],
-          award: [
-            'Grant from the Portuguese Ministry of Foreign Affairs (1992)',
-            'Culture Award from the Council of Olpe (1999)',
-            'Calouste Gulbenkian Foundation Scholarship Berlin (2004)',
-            'Capital Berlin Cultural Fund (2010)',
-          ],
+          ...(disciplineNames.length > 0 ? { knowsAbout: disciplineNames } : {}),
         },
-        {
-          '@type': 'Place',
-          '@id': `${origin}/#studio`,
-          name: 'Volker Schnüttgen Studio',
-          address: {
-            '@type': 'PostalAddress',
-            addressLocality: 'Sintra',
-            addressRegion: 'Lisboa',
-            addressCountry: 'PT',
-          },
-          geo: {
-            '@type': 'GeoCoordinates',
-            latitude: 38.8029,
-            longitude: -9.3817,
-          },
-        },
+        ...(studioName || studioLocation
+          ? [
+              {
+                '@type': 'Place',
+                '@id': `${origin}/#studio`,
+                name: studioName || artistName,
+                ...(studioLocation ? { address: studioLocation } : {}),
+              },
+            ]
+          : []),
         ...extraGraph,
       ],
     };

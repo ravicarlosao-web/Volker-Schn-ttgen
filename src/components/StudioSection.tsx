@@ -113,6 +113,7 @@ function sendYouTubeCommand(
 
 interface StudioVideoStageProps {
   embedSrc: string;
+  videoTitle: string;
   videoStartSeconds: number;
   caption: string;
   groundFloorLabel: string;
@@ -122,6 +123,7 @@ interface StudioVideoStageProps {
 
 function StudioVideoStage({
   embedSrc,
+  videoTitle,
   videoStartSeconds,
   caption,
   groundFloorLabel,
@@ -523,7 +525,7 @@ function StudioVideoStage({
             ref={iframeRef}
             id="vs-studio-youtube-player"
             src={embedSrc}
-            title="Volker Schnüttgen — Studio & Sculpture Documentary"
+            title={videoTitle}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
@@ -720,6 +722,11 @@ export function StudioSection() {
         {embedSrc && (
           <StudioVideoStage
             embedSrc={embedSrc}
+            videoTitle={
+              siteContent.heroWordmark.trim()
+                ? `${siteContent.heroWordmark.trim()} — Documentary`
+                : 'Studio Documentary'
+            }
             videoStartSeconds={videoStartSeconds}
             caption={caption}
             groundFloorLabel={t.groundFloor}

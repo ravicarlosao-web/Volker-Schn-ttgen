@@ -1,23 +1,19 @@
 import { v2 as cloudinary } from 'cloudinary';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { getCloudinaryCredentials, normalizeAssetUrl } from './env.ts';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const CLOUDINARY_FOLDER = 'volker-schnuettgen';
 export const CLOUDINARY_ALLOWED_FORMATS = 'jpg,jpeg,png,webp,gif';
 
 export function isCloudinaryConfigured(): boolean {
-  return Boolean(
-    process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
-      process.env.CLOUDINARY_API_KEY?.trim() &&
-      process.env.CLOUDINARY_API_SECRET?.trim(),
-  );
+  return getCloudinaryCredentials().configured;
 }
 
 export function buildMigratedSlug(rawUrl: string): string {
   const trimmed = rawUrl.trim();
-  const isBuiltIn =
-    trimmed.startsWith('/assets/') || trimmed.startsWith('/src/assets/');
+  const isBuiltIn = trimmed.startsWith('/assets/');
 
   let baseName = 'asset';
   try {
@@ -65,11 +61,9 @@ export interface CloudinaryUploadSignature {
 export function createSignedCloudinaryUpload(options?: {
   migratedSlug?: string;
 }): CloudinaryUploadSignature {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
-  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  const { cloudName, apiKey, apiSecret, configured } = getCloudinaryCredentials();
 
-  if (!cloudName || !apiKey || !apiSecret) {
+  if (!configured) {
     throw new Error('CLOUDINARY_NOT_CONFIGURED');
   }
 
@@ -129,13 +123,15 @@ export function createSignedCloudinaryUpload(options?: {
 
 /**
  * Verifies that an uploaded URL belongs strictly to the configured Cloudinary cloud name
- * and points to an image upload delivery path.
+ * and points to an image upload delivery path. Accepts http://res.cloudinary.com/ and normalizes to https.
  */
 export function isTrustedCloudinaryUrl(rawUrl: string): boolean {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const { cloudName } = getCloudinaryCredentials();
   if (!cloudName) return false;
+  const normalized = normalizeAssetUrl(rawUrl);
+  if (!normalized) return false;
   try {
-    const parsed = new URL(rawUrl.trim());
+    const parsed = new URL(normalized);
     if (parsed.protocol !== 'https:') return false;
     if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return false;
     if (parsed.pathname.includes('..')) return false;
@@ -155,11 +151,9 @@ export async function uploadBufferToCloudinary(
   buffer: Buffer,
   publicIdSlug: string,
 ): Promise<string> {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
-  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  const { cloudName, apiKey, apiSecret, configured } = getCloudinaryCredentials();
 
-  if (!cloudName || !apiKey || !apiSecret) {
+  if (!configured) {
     throw new Error('CLOUDINARY_NOT_CONFIGURED');
   }
 
@@ -205,12 +199,13 @@ export async function uploadBufferToCloudinary(
  * belonging strictly to this studio's configured cloud name and folder.
  */
 export function extractCloudinaryPublicId(rawUrl: string): string | null {
-  if (!isTrustedCloudinaryUrl(rawUrl)) return null;
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const normalized = normalizeAssetUrl(rawUrl);
+  if (!normalized || !isTrustedCloudinaryUrl(normalized)) return null;
+  const { cloudName } = getCloudinaryCredentials();
   if (!cloudName) return null;
 
   try {
-    const parsed = new URL(rawUrl.trim());
+    const parsed = new URL(normalized);
     const prefix = `/${cloudName}/image/upload/`;
     const pathnameLower = parsed.pathname.toLowerCase();
     if (!pathnameLower.startsWith(prefix.toLowerCase())) {
@@ -270,14 +265,8 @@ export async function deleteCloudinaryAssets(urls: string[]): Promise<{
   failed: number;
   deletedIds: string[];
 }> {
-  if (!isCloudinaryConfigured() || urls.length === 0) {
-    return { deleted: 0, failed: 0, deletedIds: [] };
-  }
-
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
-  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
-  if (!cloudName || !apiKey || !apiSecret) {
+  const { cloudName, apiKey, apiSecret, configured } = getCloudinaryCredentials();
+  if (!configured || urls.length === 0) {
     return { deleted: 0, failed: 0, deletedIds: [] };
   }
 
