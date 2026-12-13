@@ -1,4 +1,6 @@
 import { v2 as cloudinary } from 'cloudinary';
+import crypto from 'node:crypto';
+import path from 'node:path';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const CLOUDINARY_FOLDER = 'volker-schnuettgen';
@@ -12,6 +14,36 @@ export function isCloudinaryConfigured(): boolean {
   );
 }
 
+export function buildMigratedSlug(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const isBuiltIn =
+    trimmed.startsWith('/assets/') || trimmed.startsWith('/src/assets/');
+
+  let baseName = 'asset';
+  try {
+    const targetPath = isBuiltIn ? trimmed : new URL(trimmed).pathname;
+    baseName = path.basename(targetPath, path.extname(targetPath)) || 'asset';
+  } catch {
+    baseName = 'asset';
+  }
+
+  const safeBase = baseName
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 96);
+
+  if (isBuiltIn && safeBase) {
+    return safeBase;
+  }
+
+  const hash = crypto
+    .createHash('sha256')
+    .update(trimmed)
+    .digest('hex')
+    .slice(0, 10);
+  return `${safeBase || 'asset'}_${hash}`.slice(0, 120);
+}
+
 export interface CloudinaryUploadSignature {
   signature: string;
   timestamp: number;
@@ -20,6 +52,9 @@ export interface CloudinaryUploadSignature {
   maxFileSizeBytes: number;
   api_key: string;
   cloud_name: string;
+  public_id?: string;
+  overwrite?: string;
+  unique_filename?: string;
 }
 
 /**
@@ -27,7 +62,9 @@ export interface CloudinaryUploadSignature {
  * avoiding Vercel Function's 4.5 MB request body ceiling and eliminating all disk writes.
  * Never exposes CLOUDINARY_API_SECRET.
  */
-export function createSignedCloudinaryUpload(): CloudinaryUploadSignature {
+export function createSignedCloudinaryUpload(options?: {
+  migratedSlug?: string;
+}): CloudinaryUploadSignature {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
   const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
   const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
@@ -37,6 +74,40 @@ export function createSignedCloudinaryUpload(): CloudinaryUploadSignature {
   }
 
   const timestamp = Math.floor(Date.now() / 1000);
+  const rawSlug = options?.migratedSlug?.trim();
+  const safeSlug = rawSlug
+    ? rawSlug
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 120)
+    : '';
+
+  if (safeSlug) {
+    const folder = `${CLOUDINARY_FOLDER}/migrated`;
+    const paramsToSign = {
+      allowed_formats: CLOUDINARY_ALLOWED_FORMATS,
+      folder,
+      overwrite: 'false',
+      public_id: safeSlug,
+      timestamp,
+      unique_filename: 'false',
+    };
+    const signature = cloudinary.utils.api_sign_request(paramsToSign, apiSecret);
+
+    return {
+      signature,
+      timestamp,
+      folder,
+      allowed_formats: CLOUDINARY_ALLOWED_FORMATS,
+      maxFileSizeBytes: MAX_UPLOAD_BYTES,
+      api_key: apiKey,
+      cloud_name: cloudName,
+      public_id: safeSlug,
+      overwrite: 'false',
+      unique_filename: 'false',
+    };
+  }
+
   const paramsToSign = {
     allowed_formats: CLOUDINARY_ALLOWED_FORMATS,
     folder: CLOUDINARY_FOLDER,

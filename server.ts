@@ -17,6 +17,7 @@ import {
   verifySameOrigin,
 } from './server/auth.ts';
 import {
+  buildMigratedSlug,
   createSignedCloudinaryUpload,
   deleteCloudinaryAssets,
   isCloudinaryConfigured,
@@ -34,8 +35,10 @@ import {
   getPublicPortfolio,
   getSiteImageUrls,
   getStaticSeedSummary,
+  importCleanDatabaseHalf,
   initDatabase,
   insertEnquiry,
+  inspectDatabaseTables,
   isPersistenceEnabled,
   isServerlessOrProd,
   isTursoCloudConfigured,
@@ -48,6 +51,7 @@ import {
   removeEnquiry,
   removeJournalEntry,
   removeProject,
+  replaceAssetUrlsInDatabase,
   saveCategory,
   saveJournalEntry,
   saveProject,
@@ -57,7 +61,17 @@ import {
   updateHeroImagesSetting,
   updateSiteContentSetting,
   updateSiteImageSetting,
+  wipeDatabaseAndDropTables,
 } from './server/db.ts';
+import {
+  HERO_IMAGE,
+  HERO_IMAGES,
+  JOURNAL_ENTRIES,
+  MODEL_IMAGE,
+  PORTFOLIO_CATEGORIES,
+  PRACTICE_IMAGE,
+  PROJECTS,
+} from './src/data/formtectureData.ts';
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -432,7 +446,7 @@ function computeCloudSyncStats(
 ) {
   const allUrls = collectPortfolioImageUrls(portfolio);
   const cloudinaryConfigured = isCloudinaryConfigured();
-  const tursoCloud = isTursoCloudConfigured();
+  const persistenceActive = isPersistenceEnabled();
   const cloudinaryImages = cloudinaryConfigured
     ? allUrls.filter((u) => isTrustedCloudinaryUrl(u)).length
     : 0;
@@ -448,9 +462,9 @@ function computeCloudSyncStats(
     cloudinaryImages,
     remainingLocalAssets,
     syncedPercent,
-    readyToMigrate: tursoCloud && cloudinaryConfigured,
+    readyToMigrate: persistenceActive && cloudinaryConfigured,
     fullySynchronized:
-      tursoCloud && cloudinaryConfigured && remainingLocalAssets === 0,
+      persistenceActive && cloudinaryConfigured && remainingLocalAssets === 0,
   };
 }
 
@@ -517,22 +531,98 @@ async function loadBuiltInAssetBuffer(
   return Buffer.from(arr);
 }
 
+async function loadMigratableAssetBuffer(
+  assetUrl: string,
+  selfOrigin: string,
+): Promise<Buffer> {
+  if (isBuiltInAssetPath(assetUrl)) {
+    return loadBuiltInAssetBuffer(assetUrl, selfOrigin);
+  }
+  if (assetUrl.startsWith('https://') && isSafeAssetUrl(assetUrl)) {
+    const fetchRes = await fetch(assetUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!fetchRes.ok) {
+      throw new Error(`Failed to fetch external asset (${fetchRes.status}): ${assetUrl}`);
+    }
+    const contentType = (fetchRes.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      throw new Error(`URL is not an image (${contentType || 'unknown'}): ${assetUrl}`);
+    }
+    const arr = await fetchRes.arrayBuffer();
+    if (arr.byteLength > 10 * 1024 * 1024) {
+      throw new Error(`External asset exceeds 10MB max size: ${assetUrl}`);
+    }
+    return Buffer.from(arr);
+  }
+  throw new Error(`Unsupported asset URL for migration: ${assetUrl}`);
+}
+
+function buildVerifyPayload(
+  inspection: Awaited<ReturnType<typeof inspectDatabaseTables>>,
+) {
+  const { portfolio } = inspection;
+  const sync = computeCloudSyncStats(portfolio);
+  const cloudinaryConfigured = isCloudinaryConfigured();
+  const tursoCloud = isTursoCloudConfigured();
+  const persistenceEnabled = isPersistenceEnabled();
+
+  const status: 'SYNCHRONIZED' | 'PARTIAL_MEDIA' | 'EMPTY_OR_DROPPED' =
+    !inspection.allContentTablesExist || !inspection.hasContent
+      ? 'EMPTY_OR_DROPPED'
+      : cloudinaryConfigured && sync.remainingLocalAssets > 0
+        ? 'PARTIAL_MEDIA'
+        : 'SYNCHRONIZED';
+
+  return {
+    ok: true,
+    status,
+    checkedAt: inspection.checkedAt,
+    tursoCloud,
+    persistenceEnabled,
+    cloudinaryConfigured,
+    allContentTablesExist: inspection.allContentTablesExist,
+    hasContent: inspection.hasContent,
+    tables: inspection.tables,
+    summary: {
+      heroSlides: portfolio.heroImages.length,
+      hasPracticeImage: Boolean(portfolio.practiceImage),
+      hasSiteContent: Boolean(portfolio.siteContent.heroWordmark?.trim()),
+      categories: portfolio.categories.length,
+      projects: portfolio.projects.length,
+      journal: portfolio.journalEntries.length,
+      enquiries: inspection.enquiriesCount,
+    },
+    sync,
+  };
+}
+
 app.get('/api/admin/status', requireAdmin, async (_req, res) => {
   try {
-    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
-      getPublicPortfolio(),
-      getStaticSeedSummary(),
-      isPersistenceEnabled() ? listEnquiries() : Promise.resolve([]),
-    ]);
+    const inspection = await inspectDatabaseTables();
+    const { portfolio } = inspection;
+    const hasEnquiriesTable =
+      inspection.tables.find((t) => t.name === 'enquiries')?.exists ?? false;
+    const enquiries =
+      isPersistenceEnabled() && hasEnquiriesTable ? await listEnquiries() : [];
     const siteImagesCount =
       portfolio.heroImages.filter(Boolean).length +
       (portfolio.practiceImage ? 1 : 0);
+
     res.json({
       tursoCloud: isTursoCloudConfigured(),
       persistenceEnabled: isPersistenceEnabled(),
       cloudinaryConfigured: isCloudinaryConfigured(),
       staticCodePurged: portfolio.staticCodePurged,
-      staticSeedSummary,
+      staticSeedSummary: {
+        staticCodePurged: true,
+        categoriesStaticCount: 0,
+        projectsStaticCount: 0,
+        journalStaticCount: 0,
+        siteSettingsStaticCount: 0,
+        totalStaticRecords: 0,
+      },
       sync: computeCloudSyncStats(portfolio),
       counts: {
         siteImages: siteImagesCount,
@@ -545,6 +635,123 @@ app.get('/api/admin/status', requireAdmin, async (_req, res) => {
     });
   } catch (err) {
     handleRouteError(res, err, 'Unable to load admin status.');
+  }
+});
+
+// Button 1: Read-only verification of all database tables & storage sync state
+app.post('/api/admin/database/verify', requireAdmin, async (_req, res) => {
+  try {
+    const inspection = await inspectDatabaseTables();
+    res.json(buildVerifyPayload(inspection));
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to verify database tables and storage.');
+  }
+});
+
+// Button 2: Delete all content and drop database tables cleanly
+app.post('/api/admin/database/wipe', requireAdmin, async (_req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  try {
+    const inspection = await wipeDatabaseAndDropTables({
+      dropAuthCredentials: isEnvPasscodeConfigured(),
+    });
+    res.json({
+      ok: true,
+      verification: buildVerifyPayload(inspection),
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to delete database content and tables.');
+  }
+});
+
+// Button 3 prep: Return exact Half 1 (site settings + categories) and Half 2 (works + journal) asset manifests
+app.post('/api/admin/database/clean-plan', requireAdmin, (_req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  const half1Set = new Set<string>([
+    HERO_IMAGE,
+    ...HERO_IMAGES,
+    PRACTICE_IMAGE,
+    MODEL_IMAGE,
+    ...PORTFOLIO_CATEGORIES.map((c) => c.image),
+  ].filter(Boolean));
+
+  const half2Set = new Set<string>();
+  for (const p of PROJECTS) {
+    if (p.image && !half1Set.has(p.image)) half2Set.add(p.image);
+    for (const g of p.gallery) {
+      if (g && !half1Set.has(g)) half2Set.add(g);
+    }
+  }
+  for (const j of JOURNAL_ENTRIES) {
+    if (j.image && !half1Set.has(j.image)) half2Set.add(j.image);
+    for (const g of j.gallery ?? []) {
+      if (g && !half1Set.has(g)) half2Set.add(g);
+    }
+  }
+
+  res.json({
+    ok: true,
+    cloudinaryConfigured: isCloudinaryConfigured(),
+    half1Assets: Array.from(half1Set),
+    half2Assets: Array.from(half2Set),
+  });
+});
+
+// Button 3 execution: Import clean organized studio data half-by-half (Half 1 -> Half 2)
+app.post('/api/admin/database/import-half', requireAdmin, async (req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  try {
+    const halfRaw = Number(req.body?.half);
+    if (halfRaw !== 1 && halfRaw !== 2) {
+      res.status(400).json({ error: 'Invalid import half (must be 1 or 2).' });
+      return;
+    }
+
+    const validatedMap: Record<string, string> = {};
+    const rawMap = req.body?.urlMap;
+    if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+      const entries = Object.entries(rawMap as Record<string, unknown>).slice(0, 80);
+      for (const [srcRaw, dstRaw] of entries) {
+        const src = cleanString(srcRaw, 1200);
+        const dst = cleanString(dstRaw, 1200);
+        if (!src || !isTrustedCloudinaryUrl(dst)) {
+          res.status(400).json({
+            error:
+              'Mapped asset URLs must point strictly to your verified Cloudinary cloud.',
+          });
+          return;
+        }
+        validatedMap[src] = dst;
+      }
+    }
+
+    const result = await importCleanDatabaseHalf({
+      half: halfRaw,
+      urlMap: validatedMap,
+    });
+    const verification = buildVerifyPayload(result.inspection);
+    const { portfolio } = result.inspection;
+
+    res.json({
+      ok: true,
+      half: result.half,
+      settingsWritten: result.settingsWritten,
+      categoriesWritten: result.categoriesWritten,
+      projectsWritten: result.projectsWritten,
+      journalWritten: result.journalWritten,
+      verification,
+      sync: verification.sync,
+      counts: {
+        siteImages:
+          portfolio.heroImages.filter(Boolean).length +
+          (portfolio.practiceImage ? 1 : 0),
+        categories: portfolio.categories.length,
+        projects: portfolio.projects.length,
+        journal: portfolio.journalEntries.length,
+      },
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to import clean database half.');
   }
 });
 
@@ -645,6 +852,7 @@ app.post('/api/admin/purge-static', requireAdmin, async (_req, res) => {
 
 async function migrateCurrentPortfolioToCloudinary(req: Request): Promise<{
   imagesUploaded: number;
+  failed: Array<{ url: string; reason: string }>;
   verified: Awaited<ReturnType<typeof getPublicPortfolio>>;
   sync: ReturnType<typeof computeCloudSyncStats>;
 }> {
@@ -655,81 +863,57 @@ async function migrateCurrentPortfolioToCloudinary(req: Request): Promise<{
   if (current.modelImage) {
     allUrls.add(current.modelImage);
   }
-  const urlMap = new Map<string, string>();
-  const pendingBuiltIn: string[] = [];
 
+  const pendingUrls: string[] = [];
   for (const url of allUrls) {
-    if (isTrustedCloudinaryUrl(url)) {
-      urlMap.set(url, url);
-    } else if (isBuiltInAssetPath(url)) {
-      pendingBuiltIn.push(url);
+    if (isTrustedCloudinaryUrl(url)) continue;
+    if (isBuiltInAssetPath(url) || isSafeAssetUrl(url)) {
+      pendingUrls.push(url);
     }
   }
 
   let imagesUploaded = 0;
-  const BATCH_SIZE = 4;
-  let uploadError: unknown = null;
-  for (let i = 0; i < pendingBuiltIn.length; i += BATCH_SIZE) {
-    const batch = pendingBuiltIn.slice(i, i + BATCH_SIZE);
-    try {
-      const uploadedBatch = await Promise.all(
-        batch.map(async (assetPath) => {
-          const buffer = await loadBuiltInAssetBuffer(assetPath, selfOrigin);
-          const fileBase = path.basename(assetPath, path.extname(assetPath));
-          const secureUrl = await uploadBufferToCloudinary(buffer, fileBase);
-          return { assetPath, secureUrl };
-        }),
-      );
-      for (const item of uploadedBatch) {
-        urlMap.set(item.assetPath, item.secureUrl);
+  const failed: Array<{ url: string; reason: string }> = [];
+  const BATCH_SIZE = 3;
+
+  for (let i = 0; i < pendingUrls.length; i += BATCH_SIZE) {
+    const batch = pendingUrls.slice(i, i + BATCH_SIZE);
+    const results = await Promise.allSettled(
+      batch.map(async (assetUrl) => {
+        const buffer = await loadMigratableAssetBuffer(assetUrl, selfOrigin);
+        const secureUrl = await uploadBufferToCloudinary(
+          buffer,
+          buildMigratedSlug(assetUrl),
+        );
+        return { assetUrl, secureUrl };
+      }),
+    );
+
+    const batchUrlMap: Record<string, string> = {};
+    for (let j = 0; j < results.length; j += 1) {
+      const resItem = results[j];
+      if (resItem.status === 'fulfilled') {
+        batchUrlMap[resItem.value.assetUrl] = resItem.value.secureUrl;
         imagesUploaded += 1;
+      } else {
+        failed.push({
+          url: batch[j],
+          reason:
+            resItem.reason instanceof Error
+              ? resItem.reason.message
+              : 'Upload failed',
+        });
       }
-    } catch (batchErr) {
-      uploadError = batchErr;
-      break;
     }
-  }
 
-  const resolveMigrated = (raw: string): string => urlMap.get(raw) ?? raw;
-  const migratedHeroImages = current.heroImages
-    .map(resolveMigrated)
-    .filter(Boolean);
-
-  const updatedPayload = {
-    heroImage: migratedHeroImages[0] || resolveMigrated(current.heroImage),
-    heroImages: migratedHeroImages,
-    practiceImage: resolveMigrated(current.practiceImage),
-    modelImage: resolveMigrated(current.modelImage),
-    siteContent: current.siteContent,
-    categories: current.categories.map((cat) => ({
-      ...cat,
-      image: resolveMigrated(cat.image),
-    })),
-    projects: current.projects.map((proj) => ({
-      ...proj,
-      image: resolveMigrated(proj.image),
-      gallery: proj.gallery.map(resolveMigrated),
-    })),
-    journalEntries: current.journalEntries.map((entry) => ({
-      ...entry,
-      image: resolveMigrated(entry.image),
-      ...(entry.gallery && entry.gallery.length > 0
-        ? { gallery: entry.gallery.map(resolveMigrated) }
-        : {}),
-    })),
-  };
-
-  if (imagesUploaded > 0 || !uploadError) {
-    await syncAllToDatabase(updatedPayload);
-  }
-
-  if (uploadError) {
-    throw uploadError;
+    if (Object.keys(batchUrlMap).length > 0) {
+      await replaceAssetUrlsInDatabase(batchUrlMap);
+    }
   }
 
   const verified = await getPublicPortfolio();
   const sync = computeCloudSyncStats(verified);
-  return { imagesUploaded, verified, sync };
+  return { imagesUploaded, failed, verified, sync };
 }
 
 // Entry protocol action: delete untouched demonstrative records, then migrate & lock everything remaining in DB
@@ -743,10 +927,10 @@ app.post('/api/admin/purge-and-migrate', requireAdmin, async (req, res) => {
     let imagesUploaded = 0;
     let cloudinaryMigrated = false;
 
-    if (isTursoCloudConfigured() && isCloudinaryConfigured()) {
+    if (isPersistenceEnabled() && isCloudinaryConfigured()) {
       const migrated = await migrateCurrentPortfolioToCloudinary(req);
       imagesUploaded = migrated.imagesUploaded;
-      cloudinaryMigrated = true;
+      cloudinaryMigrated = migrated.failed.length === 0;
     } else {
       await promoteSurvivingDatabaseRecords();
     }
@@ -799,23 +983,229 @@ app.post('/api/admin/purge-and-migrate', requireAdmin, async (req, res) => {
   }
 });
 
-// Full 100% Migration & Sync to Cloudinary + Turso Cloud
-app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
-  if (!isTursoCloudConfigured() || !isCloudinaryConfigured()) {
+// Step 1 of Incremental Cloud Migration: return exact list of non-CDN assets currently stored in DB
+app.post('/api/admin/migrate/plan', requireAdmin, async (_req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  if (!isCloudinaryConfigured()) {
     res.status(503).json({
-      error:
-        'Migration is disabled until both Turso Cloud and Cloudinary are connected.',
+      error: 'Cloudinary is not configured in server environment variables.',
     });
     return;
   }
 
   try {
-    const { imagesUploaded, verified, sync } =
-      await migrateCurrentPortfolioToCloudinary(req);
+    await initDatabase();
+    const portfolio = await getPublicPortfolio();
+    const allUrls = new Set(collectPortfolioImageUrls(portfolio));
+    if (portfolio.modelImage) {
+      allUrls.add(portfolio.modelImage);
+    }
+
+    const pendingAssets: Array<{
+      url: string;
+      kind: 'builtin' | 'external';
+      slug: string;
+    }> = [];
+
+    for (const url of allUrls) {
+      if (isTrustedCloudinaryUrl(url)) continue;
+      if (isBuiltInAssetPath(url)) {
+        pendingAssets.push({
+          url,
+          kind: 'builtin',
+          slug: buildMigratedSlug(url),
+        });
+      } else if (isSafeAssetUrl(url)) {
+        pendingAssets.push({
+          url,
+          kind: 'external',
+          slug: buildMigratedSlug(url),
+        });
+      }
+    }
+
+    const sync = computeCloudSyncStats(portfolio);
+    res.json({
+      ok: true,
+      pendingAssets,
+      sync,
+      totalImages: sync.totalImages,
+      cloudinaryImages: sync.cloudinaryImages,
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to inspect database assets for migration.');
+  }
+});
+
+// Step 2a of Incremental Cloud Migration: commit direct browser-to-Cloudinary uploaded URL mappings in 1 atomic DB batch
+app.post('/api/admin/migrate/commit', requireAdmin, async (req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  if (!isCloudinaryConfigured()) {
+    res.status(503).json({ error: 'Cloudinary is not configured.' });
+    return;
+  }
+
+  try {
+    const rawMap = req.body?.urlMap;
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+      res.status(400).json({ error: 'urlMap object is required.' });
+      return;
+    }
+
+    const entries = Object.entries(rawMap as Record<string, unknown>).slice(0, 30);
+    if (entries.length === 0) {
+      res.status(400).json({ error: 'No URL mappings provided.' });
+      return;
+    }
+
+    const validatedMap: Record<string, string> = {};
+    for (const [srcRaw, dstRaw] of entries) {
+      const src = cleanString(srcRaw, 1200);
+      const dst = cleanString(dstRaw, 1200);
+      if (!src || !isTrustedCloudinaryUrl(dst)) {
+        res.status(400).json({
+          error: 'All migrated target URLs must point to your verified Cloudinary cloud.',
+        });
+        return;
+      }
+      validatedMap[src] = dst;
+    }
+
+    const updated = await replaceAssetUrlsInDatabase(validatedMap);
+    const portfolio = await getPublicPortfolio();
+    const sync = computeCloudSyncStats(portfolio);
 
     res.json({
       ok: true,
+      committed: Object.keys(validatedMap).length,
+      updated,
+      sync,
+      counts: {
+        siteImages:
+          portfolio.heroImages.filter(Boolean).length +
+          (portfolio.practiceImage ? 1 : 0),
+        categories: portfolio.categories.length,
+        projects: portfolio.projects.length,
+        journal: portfolio.journalEntries.length,
+      },
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Unable to save migrated asset URLs to database.');
+  }
+});
+
+// Step 2b of Incremental Cloud Migration: small server-side batch fallback (max 3 URLs per call, never times out)
+app.post('/api/admin/migrate/batch', requireAdmin, async (req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  if (!isCloudinaryConfigured()) {
+    res.status(503).json({ error: 'Cloudinary is not configured.' });
+    return;
+  }
+
+  try {
+    const rawUrls = Array.isArray(req.body?.urls) ? (req.body.urls as unknown[]) : [];
+    const urls = Array.from(
+      new Set(
+        rawUrls
+          .map((u) => cleanString(u, 1200))
+          .filter(
+            (u) =>
+              Boolean(u) &&
+              !isTrustedCloudinaryUrl(u) &&
+              (isBuiltInAssetPath(u) || isSafeAssetUrl(u)),
+          ),
+      ),
+    ).slice(0, 3);
+
+    if (urls.length === 0) {
+      res.status(400).json({ error: 'No valid pending asset URLs provided.' });
+      return;
+    }
+
+    const selfOrigin = resolveSelfOrigin(req);
+    const results = await Promise.allSettled(
+      urls.map(async (assetUrl) => {
+        const buffer = await loadMigratableAssetBuffer(assetUrl, selfOrigin);
+        const secureUrl = await uploadBufferToCloudinary(
+          buffer,
+          buildMigratedSlug(assetUrl),
+        );
+        return { assetUrl, secureUrl };
+      }),
+    );
+
+    const urlMap: Record<string, string> = {};
+    const failed: Array<{ url: string; reason: string }> = [];
+    for (let i = 0; i < results.length; i += 1) {
+      const r = results[i];
+      if (r.status === 'fulfilled') {
+        urlMap[r.value.assetUrl] = r.value.secureUrl;
+      } else {
+        failed.push({
+          url: urls[i],
+          reason: r.reason instanceof Error ? r.reason.message : 'Upload failed',
+        });
+      }
+    }
+
+    const commitToDb = req.body?.commitToDb !== false;
+    const uploadedCount = Object.keys(urlMap).length;
+    if (commitToDb && uploadedCount > 0) {
+      await replaceAssetUrlsInDatabase(urlMap);
+    }
+
+    if (!commitToDb) {
+      res.json({
+        ok: true,
+        imagesUploaded: uploadedCount,
+        failed,
+        urlMap,
+      });
+      return;
+    }
+
+    const portfolio = await getPublicPortfolio();
+    const sync = computeCloudSyncStats(portfolio);
+
+    res.json({
+      ok: true,
+      imagesUploaded: uploadedCount,
+      failed,
+      urlMap,
+      sync,
+      counts: {
+        siteImages:
+          portfolio.heroImages.filter(Boolean).length +
+          (portfolio.practiceImage ? 1 : 0),
+        categories: portfolio.categories.length,
+        projects: portfolio.projects.length,
+        journal: portfolio.journalEntries.length,
+      },
+    });
+  } catch (err) {
+    handleRouteError(res, err, 'Batch asset migration failed.');
+  }
+});
+
+// Full Migration & Sync to Cloudinary + Database (single-call API compatibility)
+app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
+  if (!isPersistenceEnabled() || !isCloudinaryConfigured()) {
+    res.status(503).json({
+      error:
+        'Migration is disabled until database persistence and Cloudinary credentials are configured.',
+    });
+    return;
+  }
+
+  try {
+    const { imagesUploaded, failed, verified, sync } =
+      await migrateCurrentPortfolioToCloudinary(req);
+
+    res.json({
+      ok: failed.length === 0,
       imagesUploaded,
+      failedCount: failed.length,
+      failed,
       sync,
       counts: {
         siteImages:
@@ -832,14 +1222,21 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
 });
 
 // Direct Signed Cloudinary Upload (no disk writes, avoids Vercel 4.5MB body ceiling)
-app.post('/api/admin/upload/sign', requireAdmin, (_req, res) => {
+app.post('/api/admin/upload/sign', requireAdmin, (req, res) => {
   if (!isCloudinaryConfigured()) {
     res.status(503).json({ error: 'Cloudinary is not configured.' });
     return;
   }
 
   try {
-    const signed = createSignedCloudinaryUpload();
+    const assetUrl = cleanString(req.body?.assetUrl, 1200);
+    const migratedSlug =
+      assetUrl && isBuiltInAssetPath(assetUrl)
+        ? buildMigratedSlug(assetUrl)
+        : undefined;
+    const signed = createSignedCloudinaryUpload(
+      migratedSlug ? { migratedSlug } : undefined,
+    );
     res.json(signed);
   } catch {
     res.status(503).json({ error: 'Cloudinary is not configured.' });

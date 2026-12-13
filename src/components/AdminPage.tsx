@@ -90,6 +90,34 @@ interface AdminStorageState {
   counts: AdminStorageCounts;
 }
 
+interface DatabaseTableEntry {
+  name: string;
+  exists: boolean;
+  rowCount: number;
+}
+
+interface DatabaseVerificationReport {
+  ok: boolean;
+  status: 'SYNCHRONIZED' | 'PARTIAL_MEDIA' | 'EMPTY_OR_DROPPED';
+  checkedAt: string;
+  tursoCloud: boolean;
+  persistenceEnabled: boolean;
+  cloudinaryConfigured: boolean;
+  allContentTablesExist: boolean;
+  hasContent: boolean;
+  tables: DatabaseTableEntry[];
+  summary: {
+    heroSlides: number;
+    hasPracticeImage: boolean;
+    hasSiteContent: boolean;
+    categories: number;
+    projects: number;
+    journal: number;
+    enquiries: number;
+  };
+  sync: AdminSyncStats;
+}
+
 interface ImageFieldProps {
   label: string;
   value: string;
@@ -488,6 +516,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
     },
   });
   const [migrating, setMigrating] = useState(false);
+  const [migrationProgress, setMigrationProgress] = useState<{
+    total: number;
+    completed: number;
+    failed: number;
+    currentLabel: string;
+  } | null>(null);
   const [lastMigrationSummary, setLastMigrationSummary] = useState<string | null>(
     null,
   );
@@ -495,6 +529,19 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const [lastDbSyncSummary, setLastDbSyncSummary] = useState<string | null>(
     null,
   );
+  const [verifyingDb, setVerifyingDb] = useState(false);
+  const [verifyReport, setVerifyReport] =
+    useState<DatabaseVerificationReport | null>(null);
+  const [wipingDb, setWipingDb] = useState(false);
+  const [confirmWipeOpen, setConfirmWipeOpen] = useState(false);
+  const [importingHalves, setImportingHalves] = useState(false);
+  const [halfImportProgress, setHalfImportProgress] = useState<{
+    percent: number;
+    phaseLabel: string;
+  } | null>(null);
+  const [lastHalfImportSummary, setLastHalfImportSummary] = useState<
+    string | null
+  >(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   // Login / First-run setup form
@@ -1741,9 +1788,84 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
+  const uploadBuiltInAssetForMigration = async (
+    assetUrl: string,
+  ): Promise<string> => {
+    const assetRes = await fetch(assetUrl);
+    if (!assetRes.ok) {
+      throw new Error(`Unable to load built-in asset (${assetRes.status})`);
+    }
+    const blob = await assetRes.blob();
+    if (!blob.size || blob.size > 10 * 1024 * 1024) {
+      throw new Error('Asset size exceeds upload ceiling.');
+    }
+
+    const signRes = await adminFetch('/api/admin/upload/sign', {
+      method: 'POST',
+      body: JSON.stringify({ assetUrl }),
+    });
+    const signBody = (await signRes.json().catch(() => ({}))) as {
+      signature?: string;
+      timestamp?: number;
+      folder?: string;
+      allowed_formats?: string;
+      api_key?: string;
+      cloud_name?: string;
+      public_id?: string;
+      overwrite?: string;
+      unique_filename?: string;
+      error?: string;
+    };
+    if (
+      !signRes.ok ||
+      !signBody.signature ||
+      !signBody.timestamp ||
+      !signBody.api_key ||
+      !signBody.cloud_name
+    ) {
+      throw new Error(signBody.error || 'Unable to sign Cloudinary upload.');
+    }
+
+    const fileName = assetUrl.split('/').pop() || 'studio-asset.jpg';
+    const formData = new FormData();
+    formData.append('file', blob, fileName);
+    formData.append('api_key', signBody.api_key);
+    formData.append('timestamp', String(signBody.timestamp));
+    formData.append('signature', signBody.signature);
+    if (signBody.folder) formData.append('folder', signBody.folder);
+    if (signBody.allowed_formats) {
+      formData.append('allowed_formats', signBody.allowed_formats);
+    }
+    if (signBody.public_id) formData.append('public_id', signBody.public_id);
+    if (signBody.overwrite !== undefined) {
+      formData.append('overwrite', signBody.overwrite);
+    }
+    if (signBody.unique_filename !== undefined) {
+      formData.append('unique_filename', signBody.unique_filename);
+    }
+
+    const cloudRes = await fetch(
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(signBody.cloud_name)}/image/upload`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+    const cloudBody = (await cloudRes.json().catch(() => ({}))) as {
+      secure_url?: string;
+      error?: { message?: string };
+    };
+    if (!cloudRes.ok || !cloudBody.secure_url) {
+      throw new Error(
+        cloudBody.error?.message || 'Cloudinary rejected uploaded asset.',
+      );
+    }
+    return cloudBody.secure_url;
+  };
+
   const handleMigrateToCloud = async () => {
     if (
-      !adminStorage.tursoCloud ||
+      !adminStorage.persistenceEnabled ||
       !adminStorage.cloudinaryConfigured ||
       migrating
     ) {
@@ -1751,48 +1873,196 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
 
     setMigrating(true);
+    setMigrationProgress({
+      total: 0,
+      completed: 0,
+      failed: 0,
+      currentLabel: 'Inspecting database assets...',
+    });
+
     try {
-      const res = await adminFetch('/api/admin/migrate', {
+      const planRes = await adminFetch('/api/admin/migrate/plan', {
         method: 'POST',
       });
-      const body = (await res.json().catch(() => ({}))) as {
+      const planBody = (await planRes.json().catch(() => ({}))) as {
         ok?: boolean;
-        imagesUploaded?: number;
+        pendingAssets?: Array<{
+          url: string;
+          kind: 'builtin' | 'external';
+          slug: string;
+        }>;
         sync?: AdminSyncStats;
-        counts?: AdminStorageCounts;
         error?: string;
       };
 
-      if (!res.ok || !body.ok) {
+      if (!planRes.ok || !planBody.ok) {
         notify(
           'err',
-          body.error || 'Migration failed. Verify Turso & Cloudinary credentials.',
+          planBody.error ||
+            'Unable to prepare migration. Verify database and Cloudinary configuration.',
         );
         return;
       }
 
-      if (body.sync || body.counts) {
+      const pendingAssets = Array.isArray(planBody.pendingAssets)
+        ? planBody.pendingAssets
+        : [];
+
+      if (pendingAssets.length === 0) {
+        const percent = planBody.sync?.syncedPercent ?? 100;
         setAdminStorage((prev) => ({
           ...prev,
-          sync: body.sync ?? prev.sync,
-          counts: body.counts ?? prev.counts,
+          sync: planBody.sync ?? prev.sync,
         }));
+        setLastMigrationSummary(
+          `All images are already on Cloudinary (${percent}%). Database verified and synchronized.`,
+        );
+        await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
+        notify('ok', 'All media assets are already hosted on Cloudinary CDN.');
+        return;
       }
 
-      const uploadedCount = body.imagesUploaded ?? 0;
-      const percent = body.sync?.syncedPercent ?? 100;
-      setLastMigrationSummary(
-        `Migrated ${uploadedCount} asset(s) to Cloudinary & synchronized all tables to Turso (${percent}%).`,
-      );
-      await refreshPortfolio();
-      await fetchAdminStatusAndEnquiries();
+      const total = pendingAssets.length;
+      let uploadedTotal = 0;
+      const failedItems: Array<{ url: string; reason: string }> = [];
+      let latestSync: AdminSyncStats | undefined = planBody.sync;
+      let latestCounts: AdminStorageCounts | undefined;
+
+      setMigrationProgress({
+        total,
+        completed: 0,
+        failed: 0,
+        currentLabel: `Migrating 0 / ${total} assets to Cloudinary...`,
+      });
+
+      const BATCH_SIZE = 3;
+      for (let i = 0; i < total; i += BATCH_SIZE) {
+        const chunk = pendingAssets.slice(i, i + BATCH_SIZE);
+        const directBuiltIns = chunk.filter((item) => item.kind === 'builtin');
+        const serverBatchUrls: string[] = chunk
+          .filter((item) => item.kind !== 'builtin')
+          .map((item) => item.url);
+
+        if (directBuiltIns.length > 0) {
+          const directResults = await Promise.allSettled(
+            directBuiltIns.map(async (item) => {
+              const secureUrl = await uploadBuiltInAssetForMigration(item.url);
+              return { srcUrl: item.url, secureUrl };
+            }),
+          );
+
+          const urlMap: Record<string, string> = {};
+          for (let j = 0; j < directResults.length; j += 1) {
+            const r = directResults[j];
+            if (r.status === 'fulfilled') {
+              urlMap[r.value.srcUrl] = r.value.secureUrl;
+            } else {
+              // Fall back to server batch upload if direct browser upload fails
+              serverBatchUrls.push(directBuiltIns[j].url);
+            }
+          }
+
+          const mappedCount = Object.keys(urlMap).length;
+          if (mappedCount > 0) {
+            const commitRes = await adminFetch('/api/admin/migrate/commit', {
+              method: 'POST',
+              body: JSON.stringify({ urlMap }),
+            });
+            const commitBody = (await commitRes.json().catch(() => ({}))) as {
+              ok?: boolean;
+              sync?: AdminSyncStats;
+              counts?: AdminStorageCounts;
+              error?: string;
+            };
+            if (!commitRes.ok || !commitBody.ok) {
+              throw new Error(
+                commitBody.error ||
+                  'Failed to commit migrated Cloudinary URLs to database.',
+              );
+            }
+            uploadedTotal += mappedCount;
+            if (commitBody.sync) latestSync = commitBody.sync;
+            if (commitBody.counts) latestCounts = commitBody.counts;
+          }
+        }
+
+        if (serverBatchUrls.length > 0) {
+          const batchRes = await adminFetch('/api/admin/migrate/batch', {
+            method: 'POST',
+            body: JSON.stringify({ urls: serverBatchUrls.slice(0, 3) }),
+          });
+          const batchBody = (await batchRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            imagesUploaded?: number;
+            failed?: Array<{ url: string; reason: string }>;
+            sync?: AdminSyncStats;
+            counts?: AdminStorageCounts;
+            error?: string;
+          };
+          if (!batchRes.ok || !batchBody.ok) {
+            for (const u of serverBatchUrls) {
+              failedItems.push({
+                url: u,
+                reason: batchBody.error || 'Server batch upload failed',
+              });
+            }
+          } else {
+            uploadedTotal += batchBody.imagesUploaded ?? 0;
+            if (Array.isArray(batchBody.failed)) {
+              failedItems.push(...batchBody.failed);
+            }
+            if (batchBody.sync) latestSync = batchBody.sync;
+            if (batchBody.counts) latestCounts = batchBody.counts;
+          }
+        }
+
+        if (latestSync || latestCounts) {
+          setAdminStorage((prev) => ({
+            ...prev,
+            sync: latestSync ?? prev.sync,
+            counts: latestCounts ?? prev.counts,
+          }));
+        }
+
+        const processedSoFar = Math.min(total, i + chunk.length);
+        setMigrationProgress({
+          total,
+          completed: uploadedTotal,
+          failed: failedItems.length,
+          currentLabel: `Migrated ${uploadedTotal} / ${total} assets (${Math.round((processedSoFar / total) * 100)}%)...`,
+        });
+      }
+
+      const percent = latestSync?.syncedPercent ?? 100;
+      if (failedItems.length > 0) {
+        const firstErr = `${failedItems[0].url}: ${failedItems[0].reason}`;
+        setLastMigrationSummary(
+          `Migrated ${uploadedTotal} asset(s) to Cloudinary & DB (${percent}%). ${failedItems.length} failed (${firstErr}).`,
+        );
+        notify(
+          'err',
+          `Migrated ${uploadedTotal} asset(s), but ${failedItems.length} failed. Retry to finish remaining assets.`,
+        );
+      } else {
+        setLastMigrationSummary(
+          `Migrated ${uploadedTotal} asset(s) to Cloudinary & synchronized all records to ${adminStorage.tursoCloud ? 'Turso Cloud' : 'Database'} (${percent}%).`,
+        );
+        notify(
+          'ok',
+          `Cloud migration complete (${percent}% · ${uploadedTotal} asset${uploadedTotal === 1 ? '' : 's'} saved to Cloudinary & DB).`,
+        );
+      }
+
+      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
+    } catch (err) {
       notify(
-        'ok',
-        `Cloud sync complete (${percent}% · ${uploadedCount} new upload${uploadedCount === 1 ? '' : 's'}).`,
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Network error while migrating content to cloud.',
       );
-    } catch {
-      notify('err', 'Network error while migrating content to cloud.');
     } finally {
+      setMigrationProgress(null);
       setMigrating(false);
     }
   };
@@ -1883,11 +2153,405 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
+  const applyVerificationReport = useCallback(
+    (report: DatabaseVerificationReport) => {
+      setVerifyReport(report);
+      setAdminStorage((prev) => ({
+        ...prev,
+        tursoCloud: report.tursoCloud,
+        persistenceEnabled: report.persistenceEnabled,
+        cloudinaryConfigured: report.cloudinaryConfigured,
+        sync: report.sync,
+        counts: {
+          siteImages:
+            report.summary.heroSlides + (report.summary.hasPracticeImage ? 1 : 0),
+          categories: report.summary.categories,
+          projects: report.summary.projects,
+          journal: report.summary.journal,
+        },
+      }));
+    },
+    [],
+  );
+
+  const handleVerifyDatabase = useCallback(
+    async (options?: { silent?: boolean }): Promise<DatabaseVerificationReport | null> => {
+      if (!token) return null;
+      setVerifyingDb(true);
+      try {
+        const res = await adminFetch('/api/admin/database/verify', {
+          method: 'POST',
+        });
+        const body = (await res.json().catch(() => ({}))) as Partial<
+          DatabaseVerificationReport & { error?: string }
+        >;
+        if (!res.ok || !body.ok || !Array.isArray(body.tables)) {
+          if (!options?.silent) {
+            notify(
+              'err',
+              body.error || 'Não foi possível verificar as tabelas e o storage.',
+            );
+          }
+          return null;
+        }
+        const report = body as DatabaseVerificationReport;
+        applyVerificationReport(report);
+        if (!options?.silent) {
+          if (report.status === 'SYNCHRONIZED') {
+            notify(
+              'ok',
+              'Tabelas e storage verificados: tudo 100% sincronizado.',
+            );
+          } else if (report.status === 'PARTIAL_MEDIA') {
+            notify(
+              'ok',
+              `Tabelas ativas, com ${report.sync.remainingLocalAssets} imagem(ns) ainda por enviar para o Cloudinary.`,
+            );
+          } else {
+            notify(
+              'err',
+              'Banco vazio ou tabelas eliminadas. Use o envio metade a metade para repor tudo limpo.',
+            );
+          }
+        }
+        return report;
+      } catch {
+        if (!options?.silent) {
+          notify('err', 'Erro de rede ao verificar tabelas e storage.');
+        }
+        return null;
+      } finally {
+        setVerifyingDb(false);
+      }
+    },
+    [token, adminFetch, applyVerificationReport, notify],
+  );
+
+  useEffect(() => {
+    if (
+      token &&
+      activeTab === 'sync' &&
+      !verifyReport &&
+      !verifyingDb &&
+      !wipingDb &&
+      !importingHalves
+    ) {
+      void handleVerifyDatabase({ silent: true });
+    }
+  }, [
+    token,
+    activeTab,
+    verifyReport,
+    verifyingDb,
+    wipingDb,
+    importingHalves,
+    handleVerifyDatabase,
+  ]);
+
+  const handleWipeDatabase = async () => {
+    if (!adminStorage.persistenceEnabled || wipingDb || importingHalves) return;
+    setWipingDb(true);
+    try {
+      const res = await adminFetch('/api/admin/database/wipe', {
+        method: 'POST',
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        verification?: DatabaseVerificationReport;
+        error?: string;
+      };
+      if (!res.ok || !body.ok || !body.verification) {
+        notify(
+          'err',
+          body.error || 'Não foi possível eliminar o conteúdo e as tabelas.',
+        );
+        return;
+      }
+
+      setConfirmWipeOpen(false);
+      setEditingCategoryId(null);
+      setEditingWorkId(null);
+      setEditingJournalId(null);
+      resetCategoryForm();
+      resetWorkForm();
+      resetJournalForm();
+      setEnquiries([]);
+      setHeroDirty(false);
+      setPracticeDirty(false);
+      setSiteContentDirty(false);
+      setLastDbSyncSummary(null);
+      setLastMigrationSummary(null);
+      setLastHalfImportSummary(
+        'Todo o conteúdo e todas as tabelas foram eliminados do banco de dados. Clique no Passo 3 para enviar tudo metade a metade de forma limpa e organizada.',
+      );
+      applyVerificationReport(body.verification);
+      notify(
+        'ok',
+        'Conteúdo e tabelas eliminados com sucesso. Pronto para enviar tudo metade a metade.',
+      );
+    } catch {
+      notify('err', 'Erro de rede ao eliminar conteúdo e tabelas.');
+    } finally {
+      setWipingDb(false);
+    }
+  };
+
+  const uploadAssetsChunkedForHalf = async (
+    assets: string[],
+    cloudinaryConfigured: boolean,
+    halfLabel: string,
+    startPct: number,
+    endPct: number,
+  ): Promise<{ urlMap: Record<string, string>; failedCount: number }> => {
+    const urlMap: Record<string, string> = {};
+    if (!cloudinaryConfigured || assets.length === 0) {
+      return { urlMap, failedCount: 0 };
+    }
+
+    let failedCount = 0;
+    const BATCH_SIZE = 3;
+    for (let i = 0; i < assets.length; i += BATCH_SIZE) {
+      const chunk = assets.slice(i, i + BATCH_SIZE);
+      const pct = Math.round(
+        startPct + ((i + chunk.length) / assets.length) * (endPct - startPct),
+      );
+      setHalfImportProgress({
+        percent: Math.min(endPct, Math.max(startPct, pct)),
+        phaseLabel: `${halfLabel} — A enviar imagens para o Cloudinary (${Math.min(i + chunk.length, assets.length)} / ${assets.length})...`,
+      });
+
+      const directResults = await Promise.allSettled(
+        chunk.map(async (srcUrl) => {
+          const secureUrl = await uploadBuiltInAssetForMigration(srcUrl);
+          return { srcUrl, secureUrl };
+        }),
+      );
+
+      const fallbackUrls: string[] = [];
+      for (let j = 0; j < directResults.length; j += 1) {
+        const resItem = directResults[j];
+        if (resItem.status === 'fulfilled') {
+          urlMap[resItem.value.srcUrl] = resItem.value.secureUrl;
+        } else {
+          fallbackUrls.push(chunk[j]);
+        }
+      }
+
+      if (fallbackUrls.length > 0) {
+        const batchRes = await adminFetch('/api/admin/migrate/batch', {
+          method: 'POST',
+          body: JSON.stringify({
+            urls: fallbackUrls.slice(0, 3),
+            commitToDb: false,
+          }),
+        });
+        const batchBody = (await batchRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          urlMap?: Record<string, string>;
+          failed?: Array<{ url: string; reason: string }>;
+        };
+        if (batchRes.ok && batchBody.ok && batchBody.urlMap) {
+          Object.assign(urlMap, batchBody.urlMap);
+          failedCount += Array.isArray(batchBody.failed)
+            ? batchBody.failed.length
+            : 0;
+        } else {
+          failedCount += fallbackUrls.length;
+        }
+      }
+    }
+
+    return { urlMap, failedCount };
+  };
+
+  const handleCleanHalfByHalfImport = async () => {
+    if (!adminStorage.persistenceEnabled || importingHalves || wipingDb) return;
+    setImportingHalves(true);
+    setConfirmWipeOpen(false);
+    setHalfImportProgress({
+      percent: 5,
+      phaseLabel: 'A preparar plano limpo (Metade 1/2 e Metade 2/2)...',
+    });
+
+    try {
+      const planRes = await adminFetch('/api/admin/database/clean-plan', {
+        method: 'POST',
+      });
+      const planBody = (await planRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        cloudinaryConfigured?: boolean;
+        half1Assets?: string[];
+        half2Assets?: string[];
+        error?: string;
+      };
+      if (!planRes.ok || !planBody.ok) {
+        notify(
+          'err',
+          planBody.error || 'Não foi possível preparar o plano de envio.',
+        );
+        return;
+      }
+
+      const useCloudinary = Boolean(planBody.cloudinaryConfigured);
+      const half1Assets = Array.isArray(planBody.half1Assets)
+        ? planBody.half1Assets
+        : [];
+      const half2Assets = Array.isArray(planBody.half2Assets)
+        ? planBody.half2Assets
+        : [];
+
+      // METADE 1/2: Hero + Practice + Site Texts (EN/PT/DE) + Categories
+      setHalfImportProgress({
+        percent: 10,
+        phaseLabel:
+          'Metade 1/2 — A preparar imagens principais, textos EN/PT/DE e categorias...',
+      });
+      const half1Upload = await uploadAssetsChunkedForHalf(
+        half1Assets,
+        useCloudinary,
+        'Metade 1/2',
+        12,
+        42,
+      );
+
+      setHalfImportProgress({
+        percent: 46,
+        phaseLabel:
+          'Metade 1/2 — A gravar tabelas base, Site & Textos e Categorias no banco...',
+      });
+      const resHalf1 = await adminFetch('/api/admin/database/import-half', {
+        method: 'POST',
+        body: JSON.stringify({
+          half: 1,
+          urlMap: half1Upload.urlMap,
+        }),
+      });
+      const bodyHalf1 = (await resHalf1.json().catch(() => ({}))) as {
+        ok?: boolean;
+        categoriesWritten?: number;
+        verification?: DatabaseVerificationReport;
+        error?: string;
+      };
+      if (!resHalf1.ok || !bodyHalf1.ok) {
+        notify(
+          'err',
+          bodyHalf1.error || 'Falha ao enviar a Metade 1/2 para o banco.',
+        );
+        return;
+      }
+      if (bodyHalf1.verification) {
+        applyVerificationReport(bodyHalf1.verification);
+      }
+
+      // METADE 2/2: Works (17) + Journal (3) + Translations (EN/PT/DE)
+      setHalfImportProgress({
+        percent: 50,
+        phaseLabel:
+          'Metade 2/2 — A preparar imagens das 17 Obras e 3 Entradas do Jornal...',
+      });
+      const half2Upload = await uploadAssetsChunkedForHalf(
+        half2Assets,
+        useCloudinary,
+        'Metade 2/2',
+        52,
+        88,
+      );
+
+      const combinedUrlMap = {
+        ...half1Upload.urlMap,
+        ...half2Upload.urlMap,
+      };
+
+      setHalfImportProgress({
+        percent: 92,
+        phaseLabel:
+          'Metade 2/2 — A gravar todas as Obras e Jornal organizados no banco...',
+      });
+      const resHalf2 = await adminFetch('/api/admin/database/import-half', {
+        method: 'POST',
+        body: JSON.stringify({
+          half: 2,
+          urlMap: combinedUrlMap,
+        }),
+      });
+      const bodyHalf2 = (await resHalf2.json().catch(() => ({}))) as {
+        ok?: boolean;
+        projectsWritten?: number;
+        journalWritten?: number;
+        verification?: DatabaseVerificationReport;
+        error?: string;
+      };
+      if (!resHalf2.ok || !bodyHalf2.ok) {
+        notify(
+          'err',
+          bodyHalf2.error || 'Falha ao enviar a Metade 2/2 para o banco.',
+        );
+        return;
+      }
+
+      setHalfImportProgress({
+        percent: 98,
+        phaseLabel: 'A verificar sincronização final entre tabelas e storage...',
+      });
+
+      setHeroDirty(false);
+      setPracticeDirty(false);
+      setSiteContentDirty(false);
+      setEditingCategoryId(null);
+      setEditingWorkId(null);
+      setEditingJournalId(null);
+      resetCategoryForm();
+      resetWorkForm();
+      resetJournalForm();
+
+      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
+      const finalReport =
+        (await handleVerifyDatabase({ silent: true })) ?? bodyHalf2.verification;
+      if (finalReport) {
+        applyVerificationReport(finalReport);
+      }
+
+      const totalFailedUploads =
+        half1Upload.failedCount + half2Upload.failedCount;
+      const cats = bodyHalf1.categoriesWritten ?? 4;
+      const works = bodyHalf2.projectsWritten ?? 17;
+      const journal = bodyHalf2.journalWritten ?? 3;
+      const cdnPct = finalReport?.sync.syncedPercent ?? 100;
+
+      const summaryText =
+        totalFailedUploads > 0
+          ? `Envio metade a metade concluído (${cats} categorias, ${works} obras, ${journal} entradas do jornal), com ${totalFailedUploads} imagem(ns) pendente(s) no Cloudinary (${cdnPct}%).`
+          : `Envio metade a metade 100% concluído e organizado: Metade 1/2 (${cats} categorias + textos EN/PT/DE + Hero/Prática) e Metade 2/2 (${works} obras + ${journal} entradas do jornal). Storage & Banco sincronizados (${cdnPct}%).`;
+
+      setLastHalfImportSummary(summaryText);
+      setHalfImportProgress({
+        percent: 100,
+        phaseLabel: 'Envio metade a metade concluído e verificado.',
+      });
+      notify(
+        totalFailedUploads > 0 ? 'err' : 'ok',
+        totalFailedUploads > 0
+          ? `Dados gravados, mas ${totalFailedUploads} imagem(ns) falharam no Cloudinary.`
+          : 'Tudo enviado metade a metade, limpo e organizado no banco e storage.',
+      );
+    } catch (err) {
+      notify(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Erro de rede durante o envio metade a metade.',
+      );
+    } finally {
+      setTimeout(() => setHalfImportProgress(null), 1200);
+      setImportingHalves(false);
+    }
+  };
+
   const tursoCloud = adminStorage.tursoCloud;
   const persistenceEnabled = adminStorage.persistenceEnabled;
   const cloudinaryConfigured = adminStorage.cloudinaryConfigured;
   const syncStats = adminStorage.sync;
-  const canMigrate = tursoCloud && cloudinaryConfigured && !migrating;
+  const canMigrate = persistenceEnabled && cloudinaryConfigured && !migrating;
   const unreadCount = enquiries.filter((e) => e.status === 'NEW').length;
 
   const filteredWorks = projects.filter((p) => {
@@ -5591,7 +6255,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
             <div className="pb-5 border-b border-black/20 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  DATABASE SYNCHRONIZATION &amp; STATIC CODE PURGE
+                  VERIFICAÇÃO · LIMPEZA TOTAL · ENVIO METADE A METADE
                 </span>
                 <h2 className="mt-1 text-[30px] font-normal tracking-[-0.02em]">
                   Database Sync &amp; Storage
@@ -5600,66 +6264,295 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="button"
-                onClick={() => void fetchAdminStatusAndEnquiries()}
-                className="inline-flex items-center gap-2 border border-black/25 px-3.5 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+                disabled={verifyingDb || wipingDb || importingHalves}
+                onClick={() => {
+                  void handleVerifyDatabase();
+                  void fetchAdminStatusAndEnquiries();
+                }}
+                className="inline-flex items-center gap-2 border border-black/25 px-3.5 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span>REFRESH STATUS</span>
+                <span>ATUALIZAR ESTADO</span>
               </button>
             </div>
 
-            {/* Primary Database Sync Card (Local SQLite + Turso Cloud) */}
+            {(heroDirty || practiceDirty || siteContentDirty) && (
+              <div className="border border-amber-500 bg-amber-50 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-amber-950">
+                  RASCUNHOS POR GUARDAR EM SITE &amp; TEXTS: Guarde alterações manuais em Hero / Practice / Textos antes de reenviar tudo.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('hero')}
+                  className="border border-amber-900 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-amber-950 hover:bg-amber-900 hover:text-white transition-colors cursor-pointer"
+                >
+                  ABRIR SITE &amp; TEXTS
+                </button>
+              </div>
+            )}
+
+            {/* PASSO 01: VERIFICAÇÃO INICIAL DE TABELAS E STORAGE */}
             <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    BANCO DE DADOS · LEITURA DIRETA DO BANCO
+                    PASSO 01 · INSPEÇÃO REAL DO BANCO ({tursoCloud ? 'TURSO CLOUD' : 'LOCAL SQLITE'}) E CLOUDINARY
                   </span>
                   <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
-                    Sincronizar com o Banco de Dados
+                    1. Verificar Tabelas e Storage
                   </h3>
-                  <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Todas as secções do site (Hero, Disciplinas, Categorias, Obras, Jornal,
-                    Biografia e Contacto) são lidas exclusivamente do banco de dados (
-                    {tursoCloud ? 'Turso Cloud' : 'Local SQLite'}). Utilize o botão abaixo para
-                    verificar e atualizar a ligação com o banco de dados.
+                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Inspeção em tempo real das tabelas do banco de dados e da sincronização com o
+                    Cloudinary Storage sem alterar nem recriar registos automaticamente.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 bg-black text-white border-black">
-                  100% BANCO DE DADOS
+
+                {verifyReport ? (
+                  <span
+                    className={`px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 ${
+                      verifyReport.status === 'SYNCHRONIZED'
+                        ? 'bg-black text-white border-black'
+                        : verifyReport.status === 'PARTIAL_MEDIA'
+                          ? 'bg-amber-50 text-amber-950 border-amber-600'
+                          : 'bg-red-50 text-red-900 border-red-400'
+                    }`}
+                  >
+                    {verifyReport.status === 'SYNCHRONIZED'
+                      ? 'SINCRONIZADO'
+                      : verifyReport.status === 'PARTIAL_MEDIA'
+                        ? 'IMAGENS POR MIGRAR'
+                        : 'VAZIO / SEM TABELAS'}
+                  </span>
+                ) : (
+                  <span className="px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase border border-black/25 bg-[#fafafa] text-[#595959] shrink-0">
+                    AGUARDA VERIFICAÇÃO
+                  </span>
+                )}
+              </div>
+
+              {verifyReport && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    {verifyReport.tables.map((tbl) => (
+                      <div
+                        key={tbl.name}
+                        className={`border p-3.5 ${
+                          tbl.exists
+                            ? 'border-black/25 bg-[#fafafa]'
+                            : 'border-red-300 bg-red-50/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#404040] truncate">
+                            {tbl.name}
+                          </span>
+                          <span
+                            className={`font-mono text-[9px] tracking-[0.1em] uppercase px-1.5 py-0.5 border ${
+                              tbl.exists
+                                ? 'border-black bg-black text-white'
+                                : 'border-red-400 text-red-800 bg-white'
+                            }`}
+                          >
+                            {tbl.exists ? 'ATIVA' : 'ELIMINADA'}
+                          </span>
+                        </div>
+                        <span className="mt-2 block font-mono text-[20px] tabular-nums text-black">
+                          {tbl.rowCount}
+                        </span>
+                        <span className="block font-mono text-[9px] tracking-[0.1em] uppercase text-[#666666]">
+                          registo(s)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3.5 border-y border-black/15">
+                    <div>
+                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                        HERO / PRÁTICA
+                      </span>
+                      <span className="mt-1 block font-mono text-[15px] tabular-nums text-black">
+                        {verifyReport.summary.heroSlides} slides ·{' '}
+                        {verifyReport.summary.hasPracticeImage ? 'OK' : 'Vazio'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                        TEXTOS EN / PT / DE
+                      </span>
+                      <span className="mt-1 block font-mono text-[15px] text-black">
+                        {verifyReport.summary.hasSiteContent ? 'GRAVADOS' : 'VAZIO'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                        CATEG. / OBRAS / JORNAL
+                      </span>
+                      <span className="mt-1 block font-mono text-[15px] tabular-nums text-black">
+                        {verifyReport.summary.categories} / {verifyReport.summary.projects} /{' '}
+                        {verifyReport.summary.journal}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                        CLOUDINARY STORAGE
+                      </span>
+                      <span className="mt-1 block font-mono text-[15px] tabular-nums text-black">
+                        {verifyReport.cloudinaryConfigured
+                          ? `${verifyReport.sync.cloudinaryImages}/${verifyReport.sync.totalImages} (${verifyReport.sync.syncedPercent}%)`
+                          : 'LOCAL / PATHS'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={verifyingDb || wipingDb || importingHalves}
+                onClick={() => void handleVerifyDatabase()}
+                className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-white text-black py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${verifyingDb ? 'animate-spin' : ''}`}
+                  strokeWidth={1.5}
+                />
+                <span>
+                  {verifyingDb
+                    ? 'A VERIFICAR TABELAS E STORAGE...'
+                    : 'VERIFICAR TABELAS E STORAGE'}
+                </span>
+              </button>
+            </div>
+
+            {/* PASSO 02: ELIMINAR CONTEÚDO E TABELAS DO BANCO DE DADOS */}
+            <div className="border border-red-400 p-6 sm:p-8 bg-white space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-red-700">
+                    PASSO 02 · LIMPEZA INTEGRAL DO BANCO DE DADOS
+                  </span>
+                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em] text-black">
+                    2. Eliminar Todo o Conteúdo e Tabelas
+                  </h3>
+                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Apaga todos os registos e executa <span className="font-mono text-[12px]">DROP TABLE</span>{' '}
+                    nas tabelas de conteúdo (definições, categorias, obras, jornal e mensagens) para
+                    deixar o banco completamente limpo antes de reenviar os dados organizados.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-red-400 text-red-800 bg-red-50 shrink-0">
+                  ZONA DE LIMPEZA
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 py-4 border-y border-black/15">
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    CATEGORIAS NO BANCO
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {categories.length}
-                  </span>
+              {!persistenceEnabled ? (
+                <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
+                  ESCRITA NO BANCO DESATIVADA: Configure Local SQLite ou Turso.
                 </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    OBRAS NO BANCO
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {projects.length}
-                  </span>
+              ) : confirmWipeOpen ? (
+                <div className="border border-red-500 bg-red-50 p-4 space-y-4">
+                  <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-red-900">
+                    CONFIRMAÇÃO NECESSÁRIA: Tem a certeza de que pretende eliminar todo o conteúdo e apagar todas as tabelas do banco de dados?
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      disabled={wipingDb || importingHalves}
+                      onClick={() => void handleWipeDatabase()}
+                      className="inline-flex items-center justify-center gap-2 border border-red-700 bg-red-700 text-white py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                      <span>
+                        {wipingDb
+                          ? 'A ELIMINAR CONTEÚDO E TABELAS...'
+                          : 'CONFIRMAR ELIMINAÇÃO TOTAL'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={wipingDb}
+                      onClick={() => setConfirmWipeOpen(false)}
+                      className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" strokeWidth={1.5} />
+                      <span>CANCELAR</span>
+                    </button>
+                  </div>
                 </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={wipingDb || importingHalves}
+                  onClick={() => setConfirmWipeOpen(true)}
+                  className="w-full inline-flex items-center justify-center gap-2.5 border border-red-600 bg-white text-red-700 py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                  <span>ELIMINAR CONTEÚDO E TABELAS DO BANCO</span>
+                </button>
+              )}
+            </div>
+
+            {/* PASSO 03: ENVIAR TUDO METADE A METADE (LIMPO E ORGANIZADO) */}
+            <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    JORNAL NO BANCO
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                    PASSO 03 · RECONSTRUÇÃO LIMPA EM 2 METADES ATÓMICAS
                   </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {journalEntries.length}
+                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
+                    3. Enviar Tudo Metade a Metade (Limpo e Organizado)
+                  </h3>
+                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Recria as tabelas limpas e envia todo o conteúdo organizado em duas fases
+                    sequenciais, enviando as imagens para o Cloudinary (quando configurado) e
+                    gravando todos os textos EN/PT/DE no banco de dados.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border bg-black text-white border-black shrink-0">
+                  METADE 1/2 → 2/2
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="border border-black/20 bg-[#fafafa] p-4 space-y-1.5">
+                  <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-black">
+                    METADE 1/2 · ESTRUTURA BASE &amp; CATEGORIAS
                   </span>
+                  <p className="text-[13px] leading-[1.55] text-[#404040]">
+                    Cria tabelas limpas, envia imagens do Hero, Prática e Categorias e grava
+                    definições, textos completos EN/PT/DE e as 4 categorias principais.
+                  </p>
+                </div>
+                <div className="border border-black/20 bg-[#fafafa] p-4 space-y-1.5">
+                  <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-black">
+                    METADE 2/2 · OBRAS &amp; JORNAL ORGANIZADOS
+                  </span>
+                  <p className="text-[13px] leading-[1.55] text-[#404040]">
+                    Envia as restantes fotografias das obras e exposições, grava todas as 17 obras e
+                    3 entradas do jornal com traduções e valida a sincronização final.
+                  </p>
                 </div>
               </div>
 
-              {lastDbSyncSummary && (
+              {halfImportProgress && (
+                <div className="space-y-2 border border-black/25 bg-[#fafafa] p-4">
+                  <div className="flex items-center justify-between gap-3 font-mono text-[11px] tracking-[0.08em] uppercase text-black">
+                    <span>{halfImportProgress.phaseLabel}</span>
+                    <span className="tabular-nums">{halfImportProgress.percent}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-black/10 overflow-hidden">
+                    <div
+                      className="h-full bg-black transition-all duration-300"
+                      style={{ width: `${halfImportProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(lastHalfImportSummary || lastDbSyncSummary) && (
                 <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
-                  {lastDbSyncSummary}
+                  {lastHalfImportSummary || lastDbSyncSummary}
                 </p>
               )}
 
@@ -5668,19 +6561,35 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   DATABASE WRITE DISABLED: Configure local SQLite or Turso credentials to sync.
                 </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={syncingDatabase}
-                  onClick={() => void handleSyncDatabase()}
-                  className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Database className="w-4 h-4" strokeWidth={1.5} />
-                  <span>
-                    {syncingDatabase
-                      ? 'A SINCRONIZAR COM O BANCO DE DADOS...'
-                      : 'VERIFICAR E SINCRONIZAR BANCO DE DADOS'}
-                  </span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+                  <button
+                    type="button"
+                    disabled={importingHalves || wipingDb}
+                    onClick={() => void handleCleanHalfByHalfImport()}
+                    className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Database className="w-4 h-4" strokeWidth={1.5} />
+                    <span>
+                      {importingHalves
+                        ? halfImportProgress?.phaseLabel ||
+                          'A ENVIAR TUDO METADE A METADE...'
+                        : 'ENVIAR TUDO METADE A METADE (LIMPO E ORGANIZADO)'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={syncingDatabase || importingHalves || wipingDb}
+                    onClick={() => void handleSyncDatabase()}
+                    title="Sincroniza e restaura apenas registos em falta sem apagar edições existentes"
+                    className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black py-4 px-5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    <span>
+                      {syncingDatabase ? 'A SINCRONIZAR...' : 'REPOR EM FALTA'}
+                    </span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -5727,8 +6636,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </div>
                 <p className="text-[13px] leading-[1.6] text-[#404040]">
                   {cloudinaryConfigured
-                    ? 'Cloudinary signed upload and migration pipeline ready. All studio photographs are hosted on Cloudinary CDN.'
-                    : 'Using direct HTTPS image URLs or studio /assets paths. Configure CLOUDINARY_* variables to enable direct file uploads.'}
+                    ? 'Cloudinary signed upload and incremental migration pipeline ready. All uploaded photographs are hosted on Cloudinary CDN.'
+                    : 'Using direct HTTPS image URLs or studio /assets paths. Configure CLOUDINARY_* variables to enable direct file uploads & migration.'}
                 </p>
               </div>
             </div>
@@ -5742,7 +6651,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   </span>
                   <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em]">
                     {syncStats.fullySynchronized
-                      ? '100% Synchronized with Turso & Cloudinary'
+                      ? `100% Synchronized with ${tursoCloud ? 'Turso' : 'Database'} & Cloudinary`
                       : `${syncStats.syncedPercent}% Media Migrated to Cloudinary`}
                   </h3>
                 </div>
@@ -5757,6 +6666,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   style={{ width: `${syncStats.syncedPercent}%` }}
                 />
               </div>
+
+              {migrationProgress && (
+                <div className="border border-black/20 bg-[#fafafa] px-4 py-3 font-mono text-[11px] tracking-[0.08em] uppercase text-black flex items-center justify-between gap-3">
+                  <span>{migrationProgress.currentLabel}</span>
+                  {migrationProgress.total > 0 && (
+                    <span className="tabular-nums">
+                      {migrationProgress.completed} / {migrationProgress.total}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2 border-t border-black/10">
                 <div>
@@ -5793,15 +6713,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </div>
               </div>
 
-              {!tursoCloud || !cloudinaryConfigured ? (
+              {!persistenceEnabled || !cloudinaryConfigured ? (
                 <div className="border border-black/20 bg-[#fafafa] px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-[#404040]">
-                  CLOUDINARY MIGRATION OPTIONAL: Requires both TURSO CLOUD and CLOUDINARY environment variables. Database edits &amp; static data sync above work immediately with Local SQLite or Turso.
+                  CLOUDINARY MIGRATION UNAVAILABLE: Requires database persistence ({tursoCloud ? 'Turso OK' : 'Local SQLite / Turso'}) and CLOUDINARY environment variables.
                 </div>
               ) : syncStats.fullySynchronized ? (
                 <div className="border border-black bg-black text-white px-4 py-3.5 font-mono text-[11px] tracking-[0.08em] uppercase flex items-center gap-2.5">
                   <Check className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                   <span>
-                    100% SYNCHRONIZED — ALL ASSETS ARE ON CLOUDINARY AND ALL TABLES ARE UP TO DATE IN TURSO CLOUD.
+                    100% SYNCHRONIZED — ALL ASSETS ARE ON CLOUDINARY AND ALL TABLES ARE UP TO DATE IN {tursoCloud ? 'TURSO CLOUD' : 'THE DATABASE'}.
                   </span>
                 </div>
               ) : null}
@@ -5822,10 +6742,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   <CloudUpload className="w-4 h-4" strokeWidth={1.5} />
                   <span>
                     {migrating
-                      ? 'MIGRATING IMAGES TO CLOUDINARY & SYNCING TURSO...'
+                      ? migrationProgress?.currentLabel ||
+                        'MIGRATING IMAGES TO CLOUDINARY & SAVING TO DB...'
                       : syncStats.fullySynchronized
-                        ? 'RE-SYNC ALL CONTENT TO TURSO & CLOUDINARY'
-                        : 'MIGRATE ALL CONTENT TO TURSO & CLOUDINARY'}
+                        ? `VERIFY & RE-SYNC ALL MEDIA TO ${tursoCloud ? 'TURSO & ' : ''}CLOUDINARY`
+                        : `MIGRATE ALL NON-CDN IMAGES TO ${tursoCloud ? 'TURSO & ' : ''}CLOUDINARY`}
                   </span>
                 </button>
               </div>

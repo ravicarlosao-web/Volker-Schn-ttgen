@@ -6,14 +6,23 @@ import {
   useState,
 } from 'react';
 import {
+  HERO_IMAGE,
+  HERO_IMAGES,
+  JOURNAL_ENTRIES,
+  MODEL_IMAGE,
+  PORTFOLIO_CATEGORIES,
+  PRACTICE_IMAGE,
+  PROJECTS,
   type JournalEntry,
   type PortfolioCategoryItem,
   type ProjectItem,
 } from '../data/formtectureData';
 import {
+  createDefaultSiteContent,
   createEmptySiteContent,
   type SiteContent,
 } from '../data/siteContent';
+import { getSeedProjectTranslations } from '../i18n/projectTranslations';
 
 export interface PortfolioPayload {
   heroImage: string;
@@ -33,20 +42,25 @@ interface PortfolioDataContextValue extends PortfolioPayload {
   refreshPortfolio: () => Promise<void>;
 }
 
-const EMPTY_PAYLOAD: PortfolioPayload = {
-  heroImage: '',
-  heroImages: [],
-  practiceImage: '',
-  modelImage: '',
-  categories: [],
-  projects: [],
-  journalEntries: [],
-  siteContent: createEmptySiteContent(),
+const DEFAULT_PROJECTS: ProjectItem[] = PROJECTS.map((p) => {
+  const seedLoc = getSeedProjectTranslations(p.id);
+  return seedLoc && !p.translations ? { ...p, translations: seedLoc } : p;
+});
+
+const INITIAL_PAYLOAD: PortfolioPayload = {
+  heroImage: HERO_IMAGE,
+  heroImages: HERO_IMAGES,
+  practiceImage: PRACTICE_IMAGE,
+  modelImage: MODEL_IMAGE,
+  categories: PORTFOLIO_CATEGORIES,
+  projects: DEFAULT_PROJECTS,
+  journalEntries: JOURNAL_ENTRIES,
+  siteContent: createDefaultSiteContent(),
   staticCodePurged: true,
 };
 
 const PortfolioDataContext = createContext<PortfolioDataContextValue>({
-  ...EMPTY_PAYLOAD,
+  ...INITIAL_PAYLOAD,
   loading: true,
   loadedOnce: false,
   refreshPortfolio: async () => {},
@@ -57,7 +71,7 @@ export function PortfolioDataProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const [data, setData] = useState<PortfolioPayload>(EMPTY_PAYLOAD);
+  const [data, setData] = useState<PortfolioPayload>(INITIAL_PAYLOAD);
   const [loading, setLoading] = useState(true);
   const [loadedOnce, setLoadedOnce] = useState(false);
 
