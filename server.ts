@@ -37,6 +37,7 @@ import {
   journalEntryExists,
   listEnquiries,
   projectExists,
+  promoteSurvivingDatabaseRecords,
   purgeStaticCodeAndSync,
   removeCategory,
   removeEnquiry,
@@ -592,6 +593,162 @@ app.post('/api/admin/purge-static', requireAdmin, async (_req, res) => {
   }
 });
 
+async function migrateCurrentPortfolioToCloudinary(req: Request): Promise<{
+  imagesUploaded: number;
+  verified: Awaited<ReturnType<typeof getPublicPortfolio>>;
+  sync: ReturnType<typeof computeCloudSyncStats>;
+}> {
+  await initDatabase();
+  const current = await getPublicPortfolio();
+  const selfOrigin = resolveSelfOrigin(req);
+  const allUrls = new Set(collectPortfolioImageUrls(current));
+  if (current.modelImage) {
+    allUrls.add(current.modelImage);
+  }
+  const urlMap = new Map<string, string>();
+  const pendingBuiltIn: string[] = [];
+
+  for (const url of allUrls) {
+    if (isTrustedCloudinaryUrl(url)) {
+      urlMap.set(url, url);
+    } else if (isBuiltInAssetPath(url)) {
+      pendingBuiltIn.push(url);
+    }
+  }
+
+  let imagesUploaded = 0;
+  const BATCH_SIZE = 4;
+  let uploadError: unknown = null;
+  for (let i = 0; i < pendingBuiltIn.length; i += BATCH_SIZE) {
+    const batch = pendingBuiltIn.slice(i, i + BATCH_SIZE);
+    try {
+      const uploadedBatch = await Promise.all(
+        batch.map(async (assetPath) => {
+          const buffer = await loadBuiltInAssetBuffer(assetPath, selfOrigin);
+          const fileBase = path.basename(assetPath, path.extname(assetPath));
+          const secureUrl = await uploadBufferToCloudinary(buffer, fileBase);
+          return { assetPath, secureUrl };
+        }),
+      );
+      for (const item of uploadedBatch) {
+        urlMap.set(item.assetPath, item.secureUrl);
+        imagesUploaded += 1;
+      }
+    } catch (batchErr) {
+      uploadError = batchErr;
+      break;
+    }
+  }
+
+  const resolveMigrated = (raw: string): string => urlMap.get(raw) ?? raw;
+  const migratedHeroImages = current.heroImages
+    .map(resolveMigrated)
+    .filter(Boolean);
+
+  const updatedPayload = {
+    heroImage: migratedHeroImages[0] || resolveMigrated(current.heroImage),
+    heroImages: migratedHeroImages,
+    practiceImage: resolveMigrated(current.practiceImage),
+    modelImage: resolveMigrated(current.modelImage),
+    siteContent: current.siteContent,
+    categories: current.categories.map((cat) => ({
+      ...cat,
+      image: resolveMigrated(cat.image),
+    })),
+    projects: current.projects.map((proj) => ({
+      ...proj,
+      image: resolveMigrated(proj.image),
+      gallery: proj.gallery.map(resolveMigrated),
+    })),
+    journalEntries: current.journalEntries.map((entry) => ({
+      ...entry,
+      image: resolveMigrated(entry.image),
+      ...(entry.gallery && entry.gallery.length > 0
+        ? { gallery: entry.gallery.map(resolveMigrated) }
+        : {}),
+    })),
+  };
+
+  if (imagesUploaded > 0 || !uploadError) {
+    await syncAllToDatabase(updatedPayload);
+  }
+
+  if (uploadError) {
+    throw uploadError;
+  }
+
+  const verified = await getPublicPortfolio();
+  const sync = computeCloudSyncStats(verified);
+  return { imagesUploaded, verified, sync };
+}
+
+// Entry protocol action: delete untouched demonstrative records, then migrate & lock everything remaining in DB
+app.post('/api/admin/purge-and-migrate', requireAdmin, async (req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
+  try {
+    const purgeResult = await purgeStaticCodeAndSync({
+      preserveSiteContentIfLiveData: true,
+    });
+
+    let imagesUploaded = 0;
+    let cloudinaryMigrated = false;
+
+    if (isTursoCloudConfigured() && isCloudinaryConfigured()) {
+      const migrated = await migrateCurrentPortfolioToCloudinary(req);
+      imagesUploaded = migrated.imagesUploaded;
+      cloudinaryMigrated = true;
+    } else {
+      await promoteSurvivingDatabaseRecords();
+    }
+
+    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
+      getPublicPortfolio(),
+      getStaticSeedSummary(),
+      listEnquiries(),
+    ]);
+    const siteImagesCount =
+      portfolio.heroImages.filter(Boolean).length +
+      (portfolio.practiceImage ? 1 : 0);
+
+    const purgedCount =
+      purgeResult.purged.categories +
+      purgeResult.purged.projects +
+      purgeResult.purged.journal +
+      purgeResult.purged.siteSettings;
+
+    res.json({
+      ok: true,
+      purgedCount,
+      imagesUploaded,
+      cloudinaryMigrated,
+      categoriesDeleted: purgeResult.purged.categories,
+      projectsDeleted: purgeResult.purged.projects,
+      journalDeleted: purgeResult.purged.journal,
+      settingsCleared: purgeResult.purged.siteSettings,
+      categoriesRemaining: portfolio.categories.length,
+      projectsRemaining: portfolio.projects.length,
+      journalRemaining: portfolio.journalEntries.length,
+      staticSeedSummary,
+      sync: computeCloudSyncStats(portfolio),
+      counts: {
+        siteImages: siteImagesCount,
+        categories: portfolio.categories.length,
+        projects: portfolio.projects.length,
+        journal: portfolio.journalEntries.length,
+        enquiriesNew: enquiries.filter((e) => e.status === 'NEW').length,
+        enquiriesTotal: enquiries.length,
+      },
+      portfolio,
+    });
+  } catch (err) {
+    handleRouteError(
+      res,
+      err,
+      'Unable to clear demonstrative data and migrate database.',
+    );
+  }
+});
+
 // Full 100% Migration & Sync to Cloudinary + Turso Cloud
 app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
   if (!isTursoCloudConfigured() || !isCloudinaryConfigured()) {
@@ -603,88 +760,8 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
   }
 
   try {
-    await initDatabase();
-    const current = await getPublicPortfolio();
-    const selfOrigin = resolveSelfOrigin(req);
-    const allUrls = new Set(collectPortfolioImageUrls(current));
-    if (current.modelImage) {
-      allUrls.add(current.modelImage);
-    }
-    const urlMap = new Map<string, string>();
-    const pendingBuiltIn: string[] = [];
-
-    for (const url of allUrls) {
-      if (isTrustedCloudinaryUrl(url)) {
-        urlMap.set(url, url);
-      } else if (isBuiltInAssetPath(url)) {
-        pendingBuiltIn.push(url);
-      }
-    }
-
-    // Upload unique built-in assets in bounded batches of 4
-    let imagesUploaded = 0;
-    const BATCH_SIZE = 4;
-    let uploadError: unknown = null;
-    for (let i = 0; i < pendingBuiltIn.length; i += BATCH_SIZE) {
-      const batch = pendingBuiltIn.slice(i, i + BATCH_SIZE);
-      try {
-        const uploadedBatch = await Promise.all(
-          batch.map(async (assetPath) => {
-            const buffer = await loadBuiltInAssetBuffer(assetPath, selfOrigin);
-            const fileBase = path.basename(assetPath, path.extname(assetPath));
-            const secureUrl = await uploadBufferToCloudinary(buffer, fileBase);
-            return { assetPath, secureUrl };
-          }),
-        );
-        for (const item of uploadedBatch) {
-          urlMap.set(item.assetPath, item.secureUrl);
-          imagesUploaded += 1;
-        }
-      } catch (batchErr) {
-        uploadError = batchErr;
-        break;
-      }
-    }
-
-    const resolveMigrated = (raw: string): string => urlMap.get(raw) ?? raw;
-    const migratedHeroImages = current.heroImages
-      .map(resolveMigrated)
-      .filter(Boolean);
-
-    const updatedPayload = {
-      heroImage: migratedHeroImages[0] || resolveMigrated(current.heroImage),
-      heroImages: migratedHeroImages,
-      practiceImage: resolveMigrated(current.practiceImage),
-      modelImage: resolveMigrated(current.modelImage),
-      siteContent: current.siteContent,
-      categories: current.categories.map((cat) => ({
-        ...cat,
-        image: resolveMigrated(cat.image),
-      })),
-      projects: current.projects.map((proj) => ({
-        ...proj,
-        image: resolveMigrated(proj.image),
-        gallery: proj.gallery.map(resolveMigrated),
-      })),
-      journalEntries: current.journalEntries.map((entry) => ({
-        ...entry,
-        image: resolveMigrated(entry.image),
-        ...(entry.gallery && entry.gallery.length > 0
-          ? { gallery: entry.gallery.map(resolveMigrated) }
-          : {}),
-      })),
-    };
-
-    if (imagesUploaded > 0 || !uploadError) {
-      await syncAllToDatabase(updatedPayload);
-    }
-
-    if (uploadError) {
-      throw uploadError;
-    }
-
-    const verified = await getPublicPortfolio();
-    const sync = computeCloudSyncStats(verified);
+    const { imagesUploaded, verified, sync } =
+      await migrateCurrentPortfolioToCloudinary(req);
 
     res.json({
       ok: true,

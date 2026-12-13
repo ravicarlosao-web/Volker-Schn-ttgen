@@ -1515,7 +1515,9 @@ export async function synchronizeDatabaseContent(): Promise<DatabaseSyncResult> 
   };
 }
 
-export async function purgeStaticCodeAndSync(): Promise<{
+export async function purgeStaticCodeAndSync(options?: {
+  preserveSiteContentIfLiveData?: boolean;
+}): Promise<{
   staticCodePurged: true;
   purged: {
     categories: number;
@@ -1592,6 +1594,7 @@ export async function purgeStaticCodeAndSync(): Promise<{
       'hero_images',
       'practice_image',
       'model_image',
+      'site_content',
       'hero_image_is_static',
       'hero_images_is_static',
       'practice_image_is_static',
@@ -1670,31 +1673,50 @@ export async function purgeStaticCodeAndSync(): Promise<{
     });
   }
 
+  const [remProjRes, remJournalRes] = await Promise.all([
+    db.execute('SELECT COUNT(*) AS count FROM projects'),
+    db.execute('SELECT COUNT(*) AS count FROM journal_entries'),
+  ]);
+  const remainingProjects = Number(remProjRes.rows[0]?.count ?? 0);
+  const remainingJournal = Number(remJournalRes.rows[0]?.count ?? 0);
+  const hasSurvivingLiveContent =
+    remainingCatsRes.rows.length > 0 ||
+    remainingProjects > 0 ||
+    remainingJournal > 0 ||
+    hasRemoteUrl(flags.get('hero_images')) ||
+    hasRemoteUrl(flags.get('hero_image')) ||
+    hasRemoteUrl(flags.get('practice_image'));
+
   if (flags.get('site_content_is_static') === '1') {
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('site_content', ?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [JSON.stringify(createEmptySiteContent()), nowIso],
-    });
+    if (!(options?.preserveSiteContentIfLiveData && hasSurvivingLiveContent)) {
+      await db.execute({
+        sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('site_content', ?, ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        args: [JSON.stringify(createEmptySiteContent()), nowIso],
+      });
+      purgedSettings += 1;
+    }
     await db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('site_content_is_static', '0', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       args: [nowIso],
     });
-    purgedSettings += 1;
   }
 
   // Permanently mark static code as purged so runSchemaAndSeed never re-seeds
-  await db.execute({
-    sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    args: [nowIso],
-  });
-
-  const [remProjRes, remJournalRes] = await Promise.all([
-    db.execute('SELECT COUNT(*) AS count FROM projects'),
-    db.execute('SELECT COUNT(*) AS count FROM journal_entries'),
-  ]);
+  for (const key of [
+    'static_code_purged',
+    'seeded_categories_v1',
+    'seeded_projects_v1',
+    'seeded_journal_v1',
+    'upgraded_static_seed_v1',
+  ]) {
+    await db.execute({
+      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [key, nowIso],
+    });
+  }
 
   return {
     staticCodePurged: true,
@@ -1706,10 +1728,54 @@ export async function purgeStaticCodeAndSync(): Promise<{
     },
     remaining: {
       categories: remainingCatsRes.rows.length,
-      projects: Number(remProjRes.rows[0]?.count ?? 0),
-      journal: Number(remJournalRes.rows[0]?.count ?? 0),
+      projects: remainingProjects,
+      journal: remainingJournal,
     },
   };
+}
+
+/**
+ * Promotes all surviving records currently in the database to DB-owned status
+ * without re-inserting deleted demonstrative records into empty tables.
+ */
+export async function promoteSurvivingDatabaseRecords(): Promise<void> {
+  await initDatabase();
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+
+  await Promise.all([
+    db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed != 0'),
+    db.execute('UPDATE projects SET is_static_seed = 0 WHERE is_static_seed != 0'),
+    db.execute('UPDATE journal_entries SET is_static_seed = 0 WHERE is_static_seed != 0'),
+  ]);
+
+  for (const key of [
+    'hero_image_is_static',
+    'hero_images_is_static',
+    'practice_image_is_static',
+    'model_image_is_static',
+    'site_content_is_static',
+  ]) {
+    await db.execute({
+      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '0', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [key, nowIso],
+    });
+  }
+
+  for (const key of [
+    'static_code_purged',
+    'seeded_categories_v1',
+    'seeded_projects_v1',
+    'seeded_journal_v1',
+    'upgraded_static_seed_v1',
+  ]) {
+    await db.execute({
+      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [key, nowIso],
+    });
+  }
 }
 
 export async function syncAllToDatabase(payload: {

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import type {
@@ -525,6 +526,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const [lastDbSyncSummary, setLastDbSyncSummary] = useState<string | null>(
     null,
   );
+  const [entryPromptOpen, setEntryPromptOpen] = useState(false);
+  const [entryPromptRunning, setEntryPromptRunning] = useState<
+    'purge-migrate' | 'migrate-only' | null
+  >(null);
+  const entryPromptOpenedForTokenRef = useRef<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   // Login / First-run setup form
@@ -757,9 +763,22 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const fetchEnquiries = fetchAdminStatusAndEnquiries;
 
   useEffect(() => {
-    if (token) {
-      void fetchAdminStatusAndEnquiries();
+    if (!token) {
+      entryPromptOpenedForTokenRef.current = null;
+      setEntryPromptOpen(false);
+      return;
     }
+    let cancelled = false;
+    void (async () => {
+      await fetchAdminStatusAndEnquiries();
+      if (!cancelled && entryPromptOpenedForTokenRef.current !== token) {
+        entryPromptOpenedForTokenRef.current = token;
+        setEntryPromptOpen(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [token, fetchAdminStatusAndEnquiries]);
 
   const handleUploadImage = useCallback(
@@ -1881,6 +1900,150 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
+  const handleEntryPurgeAndMigrate = async () => {
+    if (!adminStorage.persistenceEnabled || entryPromptRunning) return;
+    setEntryPromptRunning('purge-migrate');
+    setSyncingDatabase(true);
+    try {
+      const res = await adminFetch('/api/admin/purge-and-migrate', {
+        method: 'POST',
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        purgedCount?: number;
+        imagesUploaded?: number;
+        cloudinaryMigrated?: boolean;
+        categoriesRemaining?: number;
+        projectsRemaining?: number;
+        journalRemaining?: number;
+        staticSeedSummary?: StaticSeedSummary;
+        sync?: AdminSyncStats;
+        counts?: AdminStorageCounts;
+        error?: string;
+      };
+
+      if (!res.ok || !body.ok) {
+        notify(
+          'err',
+          body.error ||
+            'Não foi possível apagar os demonstrativos e migrar o banco.',
+        );
+        return;
+      }
+
+      setConfirmSyncPurge(false);
+      setEditingCategoryId(null);
+      setEditingWorkId(null);
+      setEditingJournalId(null);
+      resetCategoryForm();
+      resetWorkForm();
+      resetJournalForm();
+
+      setAdminStorage((prev) => ({
+        ...prev,
+        staticCodePurged: true,
+        staticSeedSummary:
+          body.staticSeedSummary ?? {
+            staticCodePurged: true,
+            categoriesStaticCount: 0,
+            projectsStaticCount: 0,
+            journalStaticCount: 0,
+            siteSettingsStaticCount: 0,
+            totalStaticRecords: 0,
+          },
+        sync: body.sync ?? prev.sync,
+        counts: body.counts ?? prev.counts,
+      }));
+
+      const removed = body.purgedCount ?? 0;
+      const uploaded = body.imagesUploaded ?? 0;
+      const catsLeft = body.categoriesRemaining ?? 0;
+      const worksLeft = body.projectsRemaining ?? 0;
+      const journalLeft = body.journalRemaining ?? 0;
+      const percent = body.sync?.syncedPercent ?? 100;
+
+      const summary = `Protocolo concluído: ${removed} item(ns) demonstrativo(s) removido(s), ${uploaded} imagem(ns) migrada(s) para o Cloudinary (${percent}%). Banco ativo: ${catsLeft} categorias, ${worksLeft} obras e ${journalLeft} entradas de jornal.`;
+      setLastDbSyncSummary(summary);
+      if (body.cloudinaryMigrated) {
+        setLastMigrationSummary(
+          `Migrated ${uploaded} asset(s) to Cloudinary & synchronized remaining database records (${percent}%).`,
+        );
+      }
+
+      await refreshPortfolio();
+      await fetchAdminStatusAndEnquiries();
+      setEntryPromptOpen(false);
+      notify(
+        'ok',
+        removed > 0
+          ? `${removed} demonstrativo(s) apagado(s) e banco migrado (${worksLeft} obras mantidas).`
+          : `Banco verificado e migrado com segurança (${worksLeft} obras ativas).`,
+      );
+    } catch {
+      notify('err', 'Erro de rede ao limpar demonstrativos e migrar o banco.');
+    } finally {
+      setSyncingDatabase(false);
+      setEntryPromptRunning(null);
+    }
+  };
+
+  const handleEntryMigrateOnly = async () => {
+    if (!adminStorage.persistenceEnabled || entryPromptRunning) return;
+    setEntryPromptRunning('migrate-only');
+    setSyncingDatabase(true);
+    try {
+      const syncRes = await adminFetch('/api/admin/sync-database', {
+        method: 'POST',
+      });
+      const syncBody = (await syncRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!syncRes.ok || !syncBody.ok) {
+        notify('err', syncBody.error || 'Erro ao sincronizar banco de dados.');
+        return;
+      }
+
+      let uploadedCount = 0;
+      if (adminStorage.tursoCloud && adminStorage.cloudinaryConfigured) {
+        const migrateRes = await adminFetch('/api/admin/migrate', {
+          method: 'POST',
+        });
+        const migrateBody = (await migrateRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          imagesUploaded?: number;
+          error?: string;
+        };
+        if (!migrateRes.ok || !migrateBody.ok) {
+          notify(
+            'err',
+            migrateBody.error ||
+              'Banco sincronizado, mas falhou a migração para o Cloudinary.',
+          );
+          await refreshPortfolio();
+          await fetchAdminStatusAndEnquiries();
+          return;
+        }
+        uploadedCount = migrateBody.imagesUploaded ?? 0;
+      }
+
+      await refreshPortfolio();
+      await fetchAdminStatusAndEnquiries();
+      setEntryPromptOpen(false);
+      notify(
+        'ok',
+        uploadedCount > 0
+          ? `Banco migrado e sincronizado (${uploadedCount} nova(s) imagem(ns) enviada(s)).`
+          : 'Tudo o que está no banco foi sincronizado com sucesso.',
+      );
+    } catch {
+      notify('err', 'Erro de rede ao sincronizar o banco de dados.');
+    } finally {
+      setSyncingDatabase(false);
+      setEntryPromptRunning(null);
+    }
+  };
+
   const tursoCloud = adminStorage.tursoCloud;
   const persistenceEnabled = adminStorage.persistenceEnabled;
   const cloudinaryConfigured = adminStorage.cloudinaryConfigured;
@@ -2363,6 +2526,136 @@ export function AdminPage({ onExit }: AdminPageProps) {
               >
                 CLOSE
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Entry Cleanup & Database Migration Prompt (opens on every Admin entry) */}
+        {entryPromptOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="entry-db-prompt-title"
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+          >
+            <div className="w-full max-w-[620px] bg-white text-black border border-black p-6 sm:p-8 shadow-2xl space-y-6 my-auto">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-black/15">
+                <div>
+                  <span className="block font-mono text-[10px] tracking-[0.16em] uppercase text-[#666666]">
+                    VERIFICAÇÃO DE ENTRADA · BANCO DE DADOS
+                  </span>
+                  <h2
+                    id="entry-db-prompt-title"
+                    className="mt-1.5 text-[24px] sm:text-[26px] font-normal tracking-[-0.02em] leading-tight text-black"
+                  >
+                    Apagar dados demonstrativos e migrar banco
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(entryPromptRunning)}
+                  onClick={() => setEntryPromptOpen(false)}
+                  aria-label="Fechar aviso"
+                  className="border border-black/25 p-2 text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <X className="w-4 h-4" strokeWidth={1.5} />
+                </button>
+              </div>
+
+              <p className="text-[14px] leading-[1.65] text-[#262626]">
+                Após atualizações de código, o seu conteúdo real já salvo permanece no banco de dados. Deseja{' '}
+                <strong>apagar quaisquer dados demonstrativos ainda não editados</strong> e{' '}
+                <strong>migrar / sincronizar tudo o que já se encontra no banco</strong> para o modo definitivo?
+              </p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border border-black/15 bg-[#fafafa] p-4">
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    OBRAS NO BANCO
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {adminStorage.counts.projects}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    CATEG. / JORNAL
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {adminStorage.counts.categories} / {adminStorage.counts.journal}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    DEMO PENDENTES
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {staticSeedSummary.totalStaticRecords}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    FORA DO CDN
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {syncStats.remainingLocalAssets}
+                  </span>
+                </div>
+              </div>
+
+              <div className="border-l-2 border-black pl-3.5 py-0.5 text-[12px] leading-[1.55] text-[#404040]">
+                <strong className="font-mono text-[10px] tracking-[0.1em] uppercase text-black block mb-1">
+                  PROTEÇÃO DE DADOS REAIS
+                </strong>
+                Obras, categorias, textos e fotografias já editados ou hospedados no Cloudinary nunca são apagados. Apenas registos demonstrativos locais são removidos antes da migração do banco atual.
+              </div>
+
+              {!persistenceEnabled ? (
+                <div className="border border-red-300 bg-red-50 px-4 py-3 font-mono text-[10px] tracking-[0.08em] uppercase text-red-800">
+                  Escrita no banco indisponível até configurar Turso Cloud ou SQLite local.
+                </div>
+              ) : (
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={Boolean(entryPromptRunning)}
+                    onClick={() => void handleEntryPurgeAndMigrate()}
+                    className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white px-5 py-3.5 font-mono text-[11px] tracking-[0.12em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                    <span>
+                      {entryPromptRunning === 'purge-migrate'
+                        ? 'A APAGAR DEMONSTRATIVOS E MIGRAR BANCO...'
+                        : 'APAGAR TODOS DEMONSTRATIVOS E MIGRAR BANCO'}
+                    </span>
+                  </button>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={Boolean(entryPromptRunning)}
+                      onClick={() => void handleEntryMigrateOnly()}
+                      className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black px-4 py-3 font-mono text-[10px] tracking-[0.11em] uppercase hover:border-black transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+                      <span>
+                        {entryPromptRunning === 'migrate-only'
+                          ? 'A MIGRAR...'
+                          : 'MIGRAR SEM APAGAR NADA'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(entryPromptRunning)}
+                      onClick={() => setEntryPromptOpen(false)}
+                      className="inline-flex items-center justify-center gap-2 border border-black/20 bg-[#fafafa] text-[#404040] px-4 py-3 font-mono text-[10px] tracking-[0.11em] uppercase hover:border-black hover:text-black transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span>CONTINUAR SEM ALTERAÇÕES</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
