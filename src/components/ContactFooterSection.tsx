@@ -17,19 +17,13 @@ export function ContactFooterSection({
   onOpenPrivacy,
 }: ContactFooterSectionProps) {
   const { language } = useLanguage();
-  const { siteContent, staticCodePurged } = usePortfolioData();
+  const { siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].contact;
   const tFloors = UI_TRANSLATIONS[language].sidebar.floors;
 
-  const contactEmail =
-    siteContent.contactEmail.trim() ||
-    (staticCodePurged ? '' : 'mail@volker-schnuettgen.com');
-  const studioName =
-    siteContent.contactStudioName.trim() ||
-    (staticCodePurged ? '' : '[STUDIO]');
-  const studioLocation =
-    siteContent.contactStudioLocation.trim() ||
-    (staticCodePurged ? '' : 'Sintra, Portugal');
+  const contactEmail = siteContent.contactEmail.trim();
+  const studioName = siteContent.contactStudioName.trim();
+  const studioLocation = siteContent.contactStudioLocation.trim();
 
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [name, setName] = useState('');

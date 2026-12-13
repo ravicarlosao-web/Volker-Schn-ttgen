@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { PRACTICE_DISCIPLINES } from '../data/formtectureData';
 import { pickLocalizedTags, pickLocalizedText } from '../data/siteContent';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -11,40 +10,29 @@ import { RevealBlock, RevealLine } from './RevealText';
 
 export function PracticeSection() {
   const { language } = useLanguage();
-  const { practiceImage, siteContent, staticCodePurged } = usePortfolioData();
+  const { practiceImage, siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].practice;
 
-  const dbDisciplines = siteContent.practiceDisciplines;
-  const disciplines =
-    dbDisciplines.length > 0
-      ? dbDisciplines.map((d) => ({
-          id: d.id,
-          code: d.code,
-          title: pickLocalizedText(d.title, language),
-          description: pickLocalizedText(d.description, language),
-          tags: pickLocalizedTags(d.tags, language),
-        }))
-      : staticCodePurged
-        ? []
-        : PRACTICE_DISCIPLINES.map((item) => {
-            const loc = t.disciplines[item.id] ?? item;
-            return {
-              id: item.id,
-              code: item.code,
-              title: loc.title,
-              description: loc.description,
-              tags: loc.tags,
-            };
-          });
+  const disciplines = siteContent.practiceDisciplines.map((d) => ({
+    id: d.id,
+    code: d.code,
+    title: pickLocalizedText(d.title, language),
+    description: pickLocalizedText(d.description, language),
+    tags: pickLocalizedTags(d.tags, language),
+  }));
 
-  const subtitle =
-    pickLocalizedText(siteContent.practiceSubtitle, language) ||
-    (staticCodePurged ? '' : t.subtitle);
+  const subtitle = pickLocalizedText(siteContent.practiceSubtitle, language);
 
-  const [openId, setOpenId] = useState<string>('sculpture');
+  const [openId, setOpenId] = useState<string>('');
+  const [userInteracted, setUserInteracted] = useState(false);
+  const resolvedOpenId = userInteracted ? openId : (openId || disciplines[0]?.id || '');
 
   const toggleDiscipline = (id: string) => {
-    setOpenId((prev) => (prev === id ? '' : id));
+    setUserInteracted(true);
+    setOpenId((prev) => {
+      const current = userInteracted ? prev : (prev || disciplines[0]?.id || '');
+      return current === id ? '' : id;
+    });
   };
 
   return (
@@ -121,7 +109,7 @@ export function PracticeSection() {
               </div>
             ) : (
               disciplines.map((item, idx) => {
-                const isOpen = openId === item.id;
+                const isOpen = resolvedOpenId === item.id;
                 return (
                   <div key={item.id} className="border-b border-black/20">
                     <button

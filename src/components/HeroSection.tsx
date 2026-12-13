@@ -3,7 +3,6 @@ import { motion, useScroll, useTransform } from 'motion/react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import { pickLocalizedText } from '../data/siteContent';
 import { useLanguage } from '../i18n/LanguageContext';
-import { UI_TRANSLATIONS } from '../i18n/translations';
 import { ArchitecturalImage } from './ArchitecturalImage';
 
 interface HeroSectionProps {
@@ -15,8 +14,7 @@ const FADE_DURATION_S = 1.6;
 
 export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
   const { language } = useLanguage();
-  const t = UI_TRANSLATIONS[language].hero;
-  const { heroImage, heroImages, siteContent, staticCodePurged } = usePortfolioData();
+  const { heroImage, heroImages, siteContent } = usePortfolioData();
   const { scrollY } = useScroll();
 
   const slides = useMemo(() => {
@@ -25,15 +23,9 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
     return heroImage && heroImage.trim() ? [heroImage.trim()] : [];
   }, [heroImages, heroImage]);
 
-  const roleText =
-    pickLocalizedText(siteContent.heroRole, language) ||
-    (staticCodePurged ? '' : t.role);
-  const originText =
-    pickLocalizedText(siteContent.heroOrigin, language) ||
-    (staticCodePurged ? '' : t.origin);
-  const wordmarkText =
-    siteContent.heroWordmark.trim() ||
-    (staticCodePurged ? '' : 'VOLKER SCHNÜTTGEN');
+  const roleText = pickLocalizedText(siteContent.heroRole, language);
+  const originText = pickLocalizedText(siteContent.heroOrigin, language);
+  const wordmarkText = siteContent.heroWordmark.trim();
 
   const [slideState, setSlideState] = useState<{ active: number; prev: number }>({
     active: 0,

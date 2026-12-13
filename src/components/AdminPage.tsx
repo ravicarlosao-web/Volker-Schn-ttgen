@@ -27,8 +27,6 @@ import type {
   ProjectItem,
   ProjectTranslation,
 } from '../data/formtectureData';
-import { DE_PROJECTS, PT_PROJECTS } from '../i18n/projectTranslations';
-import { UI_TRANSLATIONS } from '../i18n/translations';
 import {
   createEmptySiteContent,
   extractYouTubeVideoId,
@@ -101,19 +99,6 @@ interface ImageFieldProps {
   previewAspect?: string;
   allowClear?: boolean;
 }
-
-const STUDIO_ASSET_PRESETS: Array<{ label: string; url: string }> = [
-  { label: 'Hero Slide 01 — Oak & Stone', url: '/assets/aistudio/slider_01_95d9ad15.jpg' },
-  { label: 'Hero Slide 02 — Studio Volume', url: '/assets/aistudio/slider_02_8fd2adff.jpg' },
-  { label: 'Hero Slide 03 — Folded Steel', url: '/assets/aistudio/slider_03_3c3f44fb.jpg' },
-  { label: 'Hero Slide 04 — Archive Light', url: '/assets/aistudio/slider_04_4f53d0ea.jpg' },
-  { label: 'Practice — Carved Timber', url: '/assets/aistudio/image_f7f5a308.png' },
-  { label: 'Stone — Monolith Study', url: '/assets/aistudio/image_24aab1ca.png' },
-  { label: 'Wood — Territorial Trunk', url: '/assets/aistudio/image_0b1bd13d.png' },
-  { label: 'Steel — Structural Plane', url: '/assets/aistudio/image_fe1ed88a.png' },
-  { label: 'Installation — Habitat Stage', url: '/assets/aistudio/image_12ed1e67.png' },
-  { label: 'Exhibition — Spatial Study', url: '/assets/aistudio/image_47f26e32.png' },
-];
 
 function ImageField({
   label,
@@ -281,27 +266,13 @@ function ImageField({
       {!cloudinaryConfigured && (
         <div className="border border-black/15 bg-[#fafafa] p-3 space-y-2">
           <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#595959]">
-            STUDIO ASSET, LOCAL PATH (/assets/...), OR HTTPS URL
+            DIRECT IMAGE URL (HTTPS OR /assets/...)
           </span>
-          <select
-            value={STUDIO_ASSET_PRESETS.some((p) => p.url === value) ? value : ''}
-            onChange={(e) => {
-              if (e.target.value) onChange(e.target.value);
-            }}
-            className="w-full bg-white border border-black/20 px-2.5 py-1.5 font-mono text-[10px] text-black focus:border-black focus:outline-none"
-          >
-            <option value="">Choose studio photograph...</option>
-            {STUDIO_ASSET_PRESETS.map((preset) => (
-              <option key={preset.url} value={preset.url}>
-                {preset.label}
-              </option>
-            ))}
-          </select>
           <input
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="/assets/aistudio/slider_01_95d9ad15.jpg"
+            placeholder="https://... or /assets/..."
             className="w-full bg-white border border-black/20 px-2.5 py-1.5 font-mono text-[10px] text-black focus:border-black focus:outline-none"
           />
         </div>
@@ -480,7 +451,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
     projects,
     journalEntries,
     siteContent: liveSiteContent,
-    staticCodePurged,
     loading: portfolioLoading,
     loadedOnce: portfolioLoadedOnce,
     refreshPortfolio,
@@ -522,15 +492,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
     null,
   );
   const [syncingDatabase, setSyncingDatabase] = useState(false);
-  const [confirmSyncPurge, setConfirmSyncPurge] = useState(false);
   const [lastDbSyncSummary, setLastDbSyncSummary] = useState<string | null>(
     null,
   );
-  const [entryPromptOpen, setEntryPromptOpen] = useState(false);
-  const [entryPromptRunning, setEntryPromptRunning] = useState<
-    'purge-migrate' | 'migrate-only' | null
-  >(null);
-  const entryPromptOpenedForTokenRef = useRef<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   // Login / First-run setup form
@@ -667,7 +631,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
   useEffect(() => {
     setConfirmDeleteTarget(null);
-    setConfirmSyncPurge(false);
   }, [activeTab]);
 
   const loadAuthStatus = useCallback(async () => {
@@ -802,22 +765,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const fetchEnquiries = fetchAdminStatusAndEnquiries;
 
   useEffect(() => {
-    if (!token) {
-      entryPromptOpenedForTokenRef.current = null;
-      setEntryPromptOpen(false);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      await fetchAdminStatusAndEnquiries();
-      if (!cancelled && entryPromptOpenedForTokenRef.current !== token) {
-        entryPromptOpenedForTokenRef.current = token;
-        setEntryPromptOpen(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    if (!token) return;
+    void fetchAdminStatusAndEnquiries();
   }, [token, fetchAdminStatusAndEnquiries]);
 
   const handleUploadImage = useCallback(
@@ -1071,6 +1020,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
       const body = (await res.json().catch(() => ({}))) as {
         error?: string;
         cloudinaryDeleted?: number;
+        heroImages?: string[];
+        practiceImage?: string;
       };
       if (!res.ok) {
         notify('err', body.error || 'Unable to update site images.');
@@ -1082,10 +1033,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
       if (trimmedPractice) {
         sessionUploadedUrlsRef.current.delete(trimmedPractice);
       }
-      await refreshPortfolio();
+      setHeroDraftsState(
+        Array.isArray(body.heroImages) ? body.heroImages : validHeroImages,
+      );
+      if (body.practiceImage !== undefined) {
+        setPracticeDraftState(body.practiceImage);
+      }
       setHeroDirty(false);
       setPracticeDirty(false);
-      await refreshAdminStatus();
+      await Promise.all([refreshPortfolio(), refreshAdminStatus()]);
       const deletedCount = Number(body.cloudinaryDeleted || 0);
       notify(
         'ok',
@@ -1131,15 +1087,19 @@ export function AdminPage({ onExit }: AdminPageProps) {
         method: 'PUT',
         body: JSON.stringify(payload),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        siteContent?: SiteContent;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to update studio texts & biography.');
         return;
       }
-      await refreshPortfolio();
+      const savedContent = body.siteContent ?? payload;
+      setSiteContentDraftState(savedContent);
       setSiteContentDirty(false);
-      await refreshAdminStatus();
-      notify('ok', 'Studio copy, disciplines, biography, and contact saved to database.');
+      await Promise.all([refreshPortfolio(), refreshAdminStatus()]);
+      notify('ok', 'Hero, studio texts, disciplines, biography, and contact saved to database.');
     } catch {
       notify('err', 'Network error saving studio copy.');
     } finally {
@@ -1152,19 +1112,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setEditingCategoryId(cat.id);
     setCategoryLang('en');
 
-    const ptStatic = !staticCodePurged
-      ? UI_TRANSLATIONS.pt.portfolio.categories[cat.id]
-      : undefined;
-    const deStatic = !staticCodePurged
-      ? UI_TRANSLATIONS.de.portfolio.categories[cat.id]
-      : undefined;
     const translations: Partial<Record<ContentLocale, CategoryTranslation>> = {
-      ...(cat.translations?.pt || ptStatic
-        ? { pt: { ...(ptStatic || {}), ...(cat.translations?.pt || {}) } }
-        : {}),
-      ...(cat.translations?.de || deStatic
-        ? { de: { ...(deStatic || {}), ...(cat.translations?.de || {}) } }
-        : {}),
+      ...(cat.translations?.pt ? { pt: { ...cat.translations.pt } } : {}),
+      ...(cat.translations?.de ? { de: { ...cat.translations.de } } : {}),
     };
 
     setCategoryDraft({
@@ -1319,30 +1269,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setEditingWorkId(work.id);
     setWorkLang('en');
 
-    const ptStatic = !staticCodePurged ? PT_PROJECTS[work.id] : undefined;
-    const deStatic = !staticCodePurged ? DE_PROJECTS[work.id] : undefined;
-
     const buildWorkLoc = (
       existing: ProjectTranslation | undefined,
-      staticSeed:
-        | {
-            title?: string;
-            categoryLine: string;
-            medium: string;
-            context: string;
-            lead: string;
-            steps: ProjectItem['steps'];
-          }
-        | undefined,
     ): ProjectTranslation | undefined => {
-      if (!existing && !staticSeed) return undefined;
-      const baseSteps = existing?.steps ?? staticSeed?.steps;
+      if (!existing) return undefined;
+      const baseSteps = existing.steps;
       return {
-        title: existing?.title ?? staticSeed?.title ?? '',
-        categoryLine: existing?.categoryLine ?? staticSeed?.categoryLine ?? '',
-        medium: existing?.medium ?? staticSeed?.medium ?? '',
-        context: existing?.context ?? staticSeed?.context ?? '',
-        lead: existing?.lead ?? staticSeed?.lead ?? '',
+        title: existing.title ?? '',
+        categoryLine: existing.categoryLine ?? '',
+        medium: existing.medium ?? '',
+        context: existing.context ?? '',
+        lead: existing.lead ?? '',
         steps: baseSteps
           ? [
               { label: baseSteps[0]?.label ?? 'Material', text: baseSteps[0]?.text ?? '' },
@@ -1353,8 +1290,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
       };
     };
 
-    const ptBuilt = buildWorkLoc(work.translations?.pt, ptStatic);
-    const deBuilt = buildWorkLoc(work.translations?.de, deStatic);
+    const ptBuilt = buildWorkLoc(work.translations?.pt);
+    const deBuilt = buildWorkLoc(work.translations?.de);
     const translations: Partial<Record<ContentLocale, ProjectTranslation>> = {
       ...(ptBuilt ? { pt: ptBuilt } : {}),
       ...(deBuilt ? { de: deBuilt } : {}),
@@ -1535,38 +1472,29 @@ export function AdminPage({ onExit }: AdminPageProps) {
     setEditingJournalId(entry.id);
     setJournalLang('en');
 
-    const ptStatic = !staticCodePurged
-      ? UI_TRANSLATIONS.pt.journal.entries[entry.id]
-      : undefined;
-    const deStatic = !staticCodePurged
-      ? UI_TRANSLATIONS.de.journal.entries[entry.id]
-      : undefined;
-
     const buildJournalLoc = (
       existing: JournalTranslation | undefined,
-      staticSeed: typeof ptStatic | undefined,
     ): JournalTranslation | undefined => {
-      if (!existing && !staticSeed) return undefined;
+      if (!existing) return undefined;
       return {
-        date: existing?.date ?? staticSeed?.date ?? '',
-        title: existing?.title ?? staticSeed?.title ?? '',
-        subtitle: existing?.subtitle ?? staticSeed?.subtitle ?? '',
-        creditLabel: existing?.creditLabel ?? staticSeed?.creditLabel ?? '',
-        creditValue: existing?.creditValue ?? staticSeed?.creditValue ?? '',
-        secondaryLabel: existing?.secondaryLabel ?? staticSeed?.secondaryLabel ?? '',
-        secondaryValue: existing?.secondaryValue ?? staticSeed?.secondaryValue ?? '',
-        introParagraphs: existing?.introParagraphs ?? staticSeed?.introParagraphs ?? [],
-        largeHeading: existing?.largeHeading ?? staticSeed?.largeHeading ?? '',
-        largeHeadingText:
-          existing?.largeHeadingText ?? staticSeed?.largeHeadingText ?? '',
-        subHeading: existing?.subHeading ?? staticSeed?.subHeading ?? '',
-        subHeadingText: existing?.subHeadingText ?? staticSeed?.subHeadingText ?? '',
-        details: existing?.details ?? [],
+        date: existing.date ?? '',
+        title: existing.title ?? '',
+        subtitle: existing.subtitle ?? '',
+        creditLabel: existing.creditLabel ?? '',
+        creditValue: existing.creditValue ?? '',
+        secondaryLabel: existing.secondaryLabel ?? '',
+        secondaryValue: existing.secondaryValue ?? '',
+        introParagraphs: existing.introParagraphs ?? [],
+        largeHeading: existing.largeHeading ?? '',
+        largeHeadingText: existing.largeHeadingText ?? '',
+        subHeading: existing.subHeading ?? '',
+        subHeadingText: existing.subHeadingText ?? '',
+        details: existing.details ?? [],
       };
     };
 
-    const ptLoc = buildJournalLoc(entry.translations?.pt, ptStatic);
-    const deLoc = buildJournalLoc(entry.translations?.de, deStatic);
+    const ptLoc = buildJournalLoc(entry.translations?.pt);
+    const deLoc = buildJournalLoc(entry.translations?.de);
     const translations: Partial<Record<ContentLocale, JournalTranslation>> = {
       ...(ptLoc ? { pt: ptLoc } : {}),
       ...(deLoc ? { de: deLoc } : {}),
@@ -1908,7 +1836,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
         return;
       }
 
-      setConfirmSyncPurge(false);
       setEditingCategoryId(null);
       setEditingWorkId(null);
       setEditingJournalId(null);
@@ -1956,224 +1883,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
-  const handlePurgeStaticDatabase = async () => {
-    if (!adminStorage.persistenceEnabled || syncingDatabase) return;
-    setSyncingDatabase(true);
-    try {
-      const res = await adminFetch('/api/admin/purge-static', {
-        method: 'POST',
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        purgedCount?: number;
-        categoriesDeleted?: number;
-        projectsDeleted?: number;
-        journalDeleted?: number;
-        settingsCleared?: number;
-        categoriesRemaining?: number;
-        projectsRemaining?: number;
-        journalRemaining?: number;
-        staticSeedSummary?: StaticSeedSummary;
-        sync?: AdminSyncStats;
-        counts?: AdminStorageCounts;
-        error?: string;
-      };
-
-      if (!res.ok || !body.ok) {
-        notify('err', body.error || 'Unable to clear untouched static items.');
-        return;
-      }
-
-      setConfirmSyncPurge(false);
-      setEditingCategoryId(null);
-      setEditingWorkId(null);
-      setEditingJournalId(null);
-      resetCategoryForm();
-      resetWorkForm();
-      resetJournalForm();
-
-      setAdminStorage((prev) => ({
-        ...prev,
-        staticCodePurged: true,
-        staticSeedSummary:
-          body.staticSeedSummary ?? {
-            staticCodePurged: true,
-            categoriesStaticCount: 0,
-            projectsStaticCount: 0,
-            journalStaticCount: 0,
-            siteSettingsStaticCount: 0,
-            totalStaticRecords: 0,
-          },
-        sync: body.sync ?? prev.sync,
-        counts: body.counts ?? prev.counts,
-      }));
-
-      const removed = body.purgedCount ?? 0;
-      const catsLeft = body.categoriesRemaining ?? 0;
-      const worksLeft = body.projectsRemaining ?? 0;
-      const journalLeft = body.journalRemaining ?? 0;
-      setLastDbSyncSummary(
-        `Limpeza concluída: ${removed} item(ns) estático(s) não editado(s) removido(s). Restantes no banco: ${catsLeft} categorias, ${worksLeft} obras, ${journalLeft} entradas de jornal.`,
-      );
-      await refreshPortfolio();
-      await fetchAdminStatusAndEnquiries();
-      notify('ok', 'Untouched static items removed.');
-    } catch {
-      notify('err', 'Network error clearing static items.');
-    } finally {
-      setSyncingDatabase(false);
-    }
-  };
-
-  const handleEntryPurgeAndMigrate = async () => {
-    if (!adminStorage.persistenceEnabled || entryPromptRunning) return;
-    setEntryPromptRunning('purge-migrate');
-    setSyncingDatabase(true);
-    try {
-      const res = await adminFetch('/api/admin/purge-and-migrate', {
-        method: 'POST',
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        purgedCount?: number;
-        imagesUploaded?: number;
-        cloudinaryMigrated?: boolean;
-        categoriesRemaining?: number;
-        projectsRemaining?: number;
-        journalRemaining?: number;
-        staticSeedSummary?: StaticSeedSummary;
-        sync?: AdminSyncStats;
-        counts?: AdminStorageCounts;
-        error?: string;
-      };
-
-      if (!res.ok || !body.ok) {
-        notify(
-          'err',
-          body.error ||
-            'Não foi possível apagar os demonstrativos e migrar o banco.',
-        );
-        return;
-      }
-
-      setConfirmSyncPurge(false);
-      setEditingCategoryId(null);
-      setEditingWorkId(null);
-      setEditingJournalId(null);
-      resetCategoryForm();
-      resetWorkForm();
-      resetJournalForm();
-
-      setAdminStorage((prev) => ({
-        ...prev,
-        staticCodePurged: true,
-        staticSeedSummary:
-          body.staticSeedSummary ?? {
-            staticCodePurged: true,
-            categoriesStaticCount: 0,
-            projectsStaticCount: 0,
-            journalStaticCount: 0,
-            siteSettingsStaticCount: 0,
-            totalStaticRecords: 0,
-          },
-        sync: body.sync ?? prev.sync,
-        counts: body.counts ?? prev.counts,
-      }));
-
-      const removed = body.purgedCount ?? 0;
-      const uploaded = body.imagesUploaded ?? 0;
-      const catsLeft = body.categoriesRemaining ?? 0;
-      const worksLeft = body.projectsRemaining ?? 0;
-      const journalLeft = body.journalRemaining ?? 0;
-      const percent = body.sync?.syncedPercent ?? 100;
-
-      const summary = `Protocolo concluído: ${removed} item(ns) demonstrativo(s) removido(s), ${uploaded} imagem(ns) migrada(s) para o Cloudinary (${percent}%). Banco ativo: ${catsLeft} categorias, ${worksLeft} obras e ${journalLeft} entradas de jornal.`;
-      setLastDbSyncSummary(summary);
-      if (body.cloudinaryMigrated) {
-        setLastMigrationSummary(
-          `Migrated ${uploaded} asset(s) to Cloudinary & synchronized remaining database records (${percent}%).`,
-        );
-      }
-
-      await refreshPortfolio();
-      await fetchAdminStatusAndEnquiries();
-      setEntryPromptOpen(false);
-      notify(
-        'ok',
-        removed > 0
-          ? `${removed} demonstrativo(s) apagado(s) e banco migrado (${worksLeft} obras mantidas).`
-          : `Banco verificado e migrado com segurança (${worksLeft} obras ativas).`,
-      );
-    } catch {
-      notify('err', 'Erro de rede ao limpar demonstrativos e migrar o banco.');
-    } finally {
-      setSyncingDatabase(false);
-      setEntryPromptRunning(null);
-    }
-  };
-
-  const handleEntryMigrateOnly = async () => {
-    if (!adminStorage.persistenceEnabled || entryPromptRunning) return;
-    setEntryPromptRunning('migrate-only');
-    setSyncingDatabase(true);
-    try {
-      const syncRes = await adminFetch('/api/admin/sync-database', {
-        method: 'POST',
-      });
-      const syncBody = (await syncRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!syncRes.ok || !syncBody.ok) {
-        notify('err', syncBody.error || 'Erro ao sincronizar banco de dados.');
-        return;
-      }
-
-      let uploadedCount = 0;
-      if (adminStorage.tursoCloud && adminStorage.cloudinaryConfigured) {
-        const migrateRes = await adminFetch('/api/admin/migrate', {
-          method: 'POST',
-        });
-        const migrateBody = (await migrateRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          imagesUploaded?: number;
-          error?: string;
-        };
-        if (!migrateRes.ok || !migrateBody.ok) {
-          notify(
-            'err',
-            migrateBody.error ||
-              'Banco sincronizado, mas falhou a migração para o Cloudinary.',
-          );
-          await refreshPortfolio();
-          await fetchAdminStatusAndEnquiries();
-          return;
-        }
-        uploadedCount = migrateBody.imagesUploaded ?? 0;
-      }
-
-      await refreshPortfolio();
-      await fetchAdminStatusAndEnquiries();
-      setEntryPromptOpen(false);
-      notify(
-        'ok',
-        uploadedCount > 0
-          ? `Banco migrado e sincronizado (${uploadedCount} nova(s) imagem(ns) enviada(s)).`
-          : 'Tudo o que está no banco foi sincronizado com sucesso.',
-      );
-    } catch {
-      notify('err', 'Erro de rede ao sincronizar o banco de dados.');
-    } finally {
-      setSyncingDatabase(false);
-      setEntryPromptRunning(null);
-    }
-  };
-
   const tursoCloud = adminStorage.tursoCloud;
   const persistenceEnabled = adminStorage.persistenceEnabled;
   const cloudinaryConfigured = adminStorage.cloudinaryConfigured;
-  const staticSeedSummary = adminStorage.staticSeedSummary;
-  const isStaticPurged = staticCodePurged || adminStorage.staticCodePurged;
   const syncStats = adminStorage.sync;
   const canMigrate = tursoCloud && cloudinaryConfigured && !migrating;
   const unreadCount = enquiries.filter((e) => e.status === 'NEW').length;
@@ -2410,10 +2122,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       id: 'sync',
       code: '06',
       label: 'DB SYNC',
-      meta:
-        isStaticPurged && staticSeedSummary.totalStaticRecords === 0
-          ? 'DB OK'
-          : `${staticSeedSummary.totalStaticRecords} PEND`,
+      meta: persistenceEnabled ? 'DB OK' : 'OFFLINE',
     },
   ];
 
@@ -2651,136 +2360,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
               >
                 CLOSE
               </button>
-            </div>
-          </div>
-        )}
-
-        {/* Entry Cleanup & Database Migration Prompt (opens on every Admin entry) */}
-        {entryPromptOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="entry-db-prompt-title"
-            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-          >
-            <div className="w-full max-w-[620px] bg-white text-black border border-black p-6 sm:p-8 shadow-2xl space-y-6 my-auto">
-              <div className="flex items-start justify-between gap-4 pb-4 border-b border-black/15">
-                <div>
-                  <span className="block font-mono text-[10px] tracking-[0.16em] uppercase text-[#666666]">
-                    VERIFICAÇÃO DE ENTRADA · BANCO DE DADOS
-                  </span>
-                  <h2
-                    id="entry-db-prompt-title"
-                    className="mt-1.5 text-[24px] sm:text-[26px] font-normal tracking-[-0.02em] leading-tight text-black"
-                  >
-                    Apagar dados demonstrativos e migrar banco
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  disabled={Boolean(entryPromptRunning)}
-                  onClick={() => setEntryPromptOpen(false)}
-                  aria-label="Fechar aviso"
-                  className="border border-black/25 p-2 text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-40"
-                >
-                  <X className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-              </div>
-
-              <p className="text-[14px] leading-[1.65] text-[#262626]">
-                Após atualizações de código, o seu conteúdo real já salvo permanece no banco de dados. Deseja{' '}
-                <strong>apagar quaisquer dados demonstrativos ainda não editados</strong> e{' '}
-                <strong>migrar / sincronizar tudo o que já se encontra no banco</strong> para o modo definitivo?
-              </p>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border border-black/15 bg-[#fafafa] p-4">
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    OBRAS NO BANCO
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {adminStorage.counts.projects}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    CATEG. / JORNAL
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {adminStorage.counts.categories} / {adminStorage.counts.journal}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    DEMO PENDENTES
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {staticSeedSummary.totalStaticRecords}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    FORA DO CDN
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {syncStats.remainingLocalAssets}
-                  </span>
-                </div>
-              </div>
-
-              <div className="border-l-2 border-black pl-3.5 py-0.5 text-[12px] leading-[1.55] text-[#404040]">
-                <strong className="font-mono text-[10px] tracking-[0.1em] uppercase text-black block mb-1">
-                  PROTEÇÃO DE DADOS REAIS
-                </strong>
-                Obras, categorias, textos e fotografias já editados ou hospedados no Cloudinary nunca são apagados. Apenas registos demonstrativos locais são removidos antes da migração do banco atual.
-              </div>
-
-              {!persistenceEnabled ? (
-                <div className="border border-red-300 bg-red-50 px-4 py-3 font-mono text-[10px] tracking-[0.08em] uppercase text-red-800">
-                  Escrita no banco indisponível até configurar Turso Cloud ou SQLite local.
-                </div>
-              ) : (
-                <div className="space-y-2.5 pt-1">
-                  <button
-                    type="button"
-                    disabled={Boolean(entryPromptRunning)}
-                    onClick={() => void handleEntryPurgeAndMigrate()}
-                    className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white px-5 py-3.5 font-mono text-[11px] tracking-[0.12em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
-                    <span>
-                      {entryPromptRunning === 'purge-migrate'
-                        ? 'A APAGAR DEMONSTRATIVOS E MIGRAR BANCO...'
-                        : 'APAGAR TODOS DEMONSTRATIVOS E MIGRAR BANCO'}
-                    </span>
-                  </button>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={Boolean(entryPromptRunning)}
-                      onClick={() => void handleEntryMigrateOnly()}
-                      className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black px-4 py-3 font-mono text-[10px] tracking-[0.11em] uppercase hover:border-black transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <CloudUpload className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
-                      <span>
-                        {entryPromptRunning === 'migrate-only'
-                          ? 'A MIGRAR...'
-                          : 'MIGRAR SEM APAGAR NADA'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={Boolean(entryPromptRunning)}
-                      onClick={() => setEntryPromptOpen(false)}
-                      className="inline-flex items-center justify-center gap-2 border border-black/20 bg-[#fafafa] text-[#404040] px-4 py-3 font-mono text-[10px] tracking-[0.11em] uppercase hover:border-black hover:text-black transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <span>CONTINUAR SEM ALTERAÇÕES</span>
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -3145,6 +2724,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
             {/* Studio Texts, Disciplines, Biography & Contact (Database) */}
             <form
+              noValidate
               onSubmit={handleSaveSiteContent}
               className="space-y-8 border border-black/20 p-6 sm:p-8 bg-white"
             >
@@ -3157,6 +2737,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     Studio Editorial Content (Database)
                   </h3>
                 </div>
+                <span
+                  className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border ${
+                    siteContentDirty
+                      ? 'border-black bg-black text-white'
+                      : 'border-black/20 text-[#595959]'
+                  }`}
+                >
+                  {siteContentDirty ? 'UNSAVED CHANGES' : 'SAVED IN DATABASE'}
+                </span>
               </div>
 
               <LanguageTabs
@@ -3800,9 +3389,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasCategoryLocale(cat, 'pt') ||
-                              (!staticCodePurged &&
-                                Boolean(UI_TRANSLATIONS.pt.portfolio.categories[cat.id]))
+                              hasCategoryLocale(cat, 'pt')
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -3811,9 +3398,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasCategoryLocale(cat, 'de') ||
-                              (!staticCodePurged &&
-                                Boolean(UI_TRANSLATIONS.de.portfolio.categories[cat.id]))
+                              hasCategoryLocale(cat, 'de')
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -4251,8 +3836,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasWorkLocale(work, 'pt') ||
-                              (!staticCodePurged && Boolean(PT_PROJECTS[work.id]))
+                              hasWorkLocale(work, 'pt')
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -4261,8 +3845,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasWorkLocale(work, 'de') ||
-                              (!staticCodePurged && Boolean(DE_PROJECTS[work.id]))
+                              hasWorkLocale(work, 'de')
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -5132,9 +4715,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasJournalLocale(entry, 'pt') ||
-                              (!staticCodePurged &&
-                                Boolean(UI_TRANSLATIONS.pt.journal.entries[entry.id]))
+                              hasJournalLocale(entry, 'pt')
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -5143,9 +4724,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </span>
                           <span
                             className={`border px-1.5 py-0.5 ${
-                              hasJournalLocale(entry, 'de') ||
-                              (!staticCodePurged &&
-                                Boolean(UI_TRANSLATIONS.de.journal.entries[entry.id]))
+                              hasJournalLocale(entry, 'de')
                                 ? 'border-black text-black'
                                 : 'border-black/20 text-[#888888]'
                             }`}
@@ -6034,37 +5613,24 @@ export function AdminPage({ onExit }: AdminPageProps) {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    BANCO DE DADOS · ENVIAR E FIXAR CONTEÚDO NO BANCO
+                    BANCO DE DADOS · LEITURA DIRETA DO BANCO
                   </span>
                   <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
                     Sincronizar com o Banco de Dados
                   </h3>
                   <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Envia, grava e fixa todas as categorias, obras, entradas do jornal, imagens,
-                    textos e traduções (EN / PT / DE) diretamente no banco de dados (
-                    {tursoCloud ? 'Turso Cloud' : 'Local SQLite'}), ativando o modo 100% Banco de
-                    Dados sem perder edições nem depender de dados estáticos do código. Se alguma
-                    tabela estiver vazia, o conteúdo completo é gravado automaticamente no banco.
+                    Todas as secções do site (Hero, Disciplinas, Categorias, Obras, Jornal,
+                    Biografia e Contacto) são lidas exclusivamente do banco de dados (
+                    {tursoCloud ? 'Turso Cloud' : 'Local SQLite'}). Utilize o botão abaixo para
+                    verificar e atualizar a ligação com o banco de dados.
                   </p>
                 </div>
-                <span
-                  className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 ${
-                    isStaticPurged &&
-                    staticSeedSummary.totalStaticRecords === 0 &&
-                    categories.length > 0
-                      ? 'bg-black text-white border-black'
-                      : 'bg-[#fafafa] text-black border-black/30'
-                  }`}
-                >
-                  {isStaticPurged &&
-                  staticSeedSummary.totalStaticRecords === 0 &&
-                  categories.length > 0
-                    ? '100% DB · SINCRONIZADO'
-                    : `${staticSeedSummary.totalStaticRecords} POR SINCRONIZAR`}
+                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 bg-black text-white border-black">
+                  100% BANCO DE DADOS
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-black/15">
+              <div className="grid grid-cols-3 gap-4 py-4 border-y border-black/15">
                 <div>
                   <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
                     CATEGORIAS NO BANCO
@@ -6087,14 +5653,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   </span>
                   <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
                     {journalEntries.length}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    PENDENTES DO CÓDIGO
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {staticSeedSummary.totalStaticRecords}
                   </span>
                 </div>
               </div>
@@ -6120,57 +5678,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   <span>
                     {syncingDatabase
                       ? 'A SINCRONIZAR COM O BANCO DE DADOS...'
-                      : 'SINCRONIZAR COM O BANCO DE DADOS (GRAVAR E ATUALIZAR TUDO)'}
+                      : 'VERIFICAR E SINCRONIZAR BANCO DE DADOS'}
                   </span>
                 </button>
-              )}
-
-              {persistenceEnabled && staticSeedSummary.totalStaticRecords > 0 && (
-                <div className="pt-4 border-t border-black/15">
-                  {confirmSyncPurge ? (
-                    <div className="border border-red-300 bg-red-50 p-4 space-y-3">
-                      <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-red-900">
-                        ZONA DE LIMPEZA: Remover apenas os {staticSeedSummary.totalStaticRecords} item(ns)
-                        iniciais locais ainda não editados e não migrados para o Cloudinary (imagens já
-                        no Cloudinary ou editadas por si nunca são apagadas).
-                      </p>
-                      <div className="flex flex-wrap gap-3">
-                        <button
-                          type="button"
-                          disabled={syncingDatabase}
-                          onClick={() => void handlePurgeStaticDatabase()}
-                          className="inline-flex items-center gap-2 border border-red-700 bg-red-700 text-white px-4 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          <span>CONFIRMAR LIMPEZA DE ITENS INICIAIS</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={syncingDatabase}
-                          onClick={() => setConfirmSyncPurge(false)}
-                          className="border border-black/30 bg-white text-black px-4 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:border-black cursor-pointer disabled:opacity-50"
-                        >
-                          CANCELAR
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#595959]">
-                        OPCIONAL: Prefere começar um catálogo vazio sem os itens de exemplo?
-                      </span>
-                      <button
-                        type="button"
-                        disabled={syncingDatabase}
-                        onClick={() => setConfirmSyncPurge(true)}
-                        className="inline-flex items-center gap-1.5 border border-red-700/40 px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-red-700 hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                        <span>LIMPAR ITENS INICIAIS NÃO EDITADOS</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
               )}
             </div>
 

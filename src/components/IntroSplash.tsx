@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { motion } from 'motion/react';
+import { usePortfolioData } from '../context/PortfolioDataContext';
 
 interface IntroSplashProps {
   onComplete: () => void;
@@ -18,13 +19,22 @@ interface IntroMetrics {
 const HOLD_DELAY = 1.9;
 
 export function IntroSplash({ onComplete }: IntroSplashProps) {
+  const { siteContent, loadedOnce } = usePortfolioData();
+  const wordmarkText = siteContent.heroWordmark.trim();
   const [metrics, setMetrics] = useState<IntroMetrics | null>(null);
+
+  useEffect(() => {
+    if (loadedOnce && !wordmarkText) {
+      onComplete();
+    }
+  }, [loadedOnce, wordmarkText, onComplete]);
 
   useLayoutEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const measure = () => {
+      if (!wordmarkText) return;
       const targetEl = document.querySelector<HTMLElement>('[data-hero-wordmark]');
       if (!targetEl) return;
       const rect = targetEl.getBoundingClientRect();
@@ -48,12 +58,13 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, []);
+  }, [wordmarkText]);
 
   useEffect(() => {
+    if (!wordmarkText) return;
     const doneTimer = window.setTimeout(onComplete, 4050);
     return () => window.clearTimeout(doneTimer);
-  }, [onComplete]);
+  }, [wordmarkText, onComplete]);
 
   return (
     <div
@@ -61,7 +72,7 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
       className="fixed inset-0 pointer-events-none select-none overflow-hidden z-30"
     >
       {/* Full-Screen White Frame sliding fluidly Right -> Left after 1.9s hold */}
-      {metrics && (
+      {metrics && wordmarkText && (
         <motion.div
           initial={{ x: 0 }}
           animate={{ x: metrics.slideEndX }}
@@ -75,7 +86,7 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
       )}
 
       {/* Flying Display Wordmark centered 100% during hold, gliding slowly to Hero h1 */}
-      {metrics && (
+      {metrics && wordmarkText && (
         <motion.div
           initial={{ x: metrics.startX, y: metrics.startY }}
           animate={{ x: 0, y: 0 }}
@@ -104,7 +115,7 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
               }}
               className="block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.5rem,5.6vw,5.25rem)] whitespace-nowrap text-black"
             >
-              VOLKER SCHNÜTTGEN
+              {wordmarkText}
             </motion.span>
 
             {/* Target Hollow White Typography */}
@@ -118,7 +129,7 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
               }}
               className="absolute inset-0 block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.5rem,5.6vw,5.25rem)] whitespace-nowrap text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))]"
             >
-              VOLKER SCHNÜTTGEN
+              {wordmarkText}
             </motion.span>
           </div>
         </motion.div>

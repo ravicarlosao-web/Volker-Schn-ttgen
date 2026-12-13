@@ -1,61 +1,15 @@
 import { createClient as createWebClient, type Client } from '@libsql/client/web';
 import crypto from 'node:crypto';
 import {
-  HERO_IMAGE,
-  HERO_IMAGES,
-  JOURNAL_ENTRIES,
-  MODEL_IMAGE,
-  PORTFOLIO_CATEGORIES,
-  PRACTICE_IMAGE,
-  PROJECTS,
   type EnquiryItem,
   type JournalEntry,
   type PortfolioCategoryItem,
   type ProjectItem,
 } from '../src/data/formtectureData.ts';
 import {
-  createDefaultSiteContent,
   createEmptySiteContent,
   type SiteContent,
 } from '../src/data/siteContent.ts';
-import { DE_PROJECTS, PT_PROJECTS } from '../src/i18n/projectTranslations.ts';
-import { UI_TRANSLATIONS } from '../src/i18n/translations.ts';
-
-function buildSeedCategoryTranslations(
-  id: string,
-): PortfolioCategoryItem['translations'] | undefined {
-  const pt = UI_TRANSLATIONS.pt.portfolio.categories[id];
-  const de = UI_TRANSLATIONS.de.portfolio.categories[id];
-  if (!pt && !de) return undefined;
-  return {
-    ...(pt ? { pt } : {}),
-    ...(de ? { de } : {}),
-  };
-}
-
-function buildSeedProjectTranslations(
-  id: string,
-): ProjectItem['translations'] | undefined {
-  const pt = PT_PROJECTS[id];
-  const de = DE_PROJECTS[id];
-  if (!pt && !de) return undefined;
-  return {
-    ...(pt ? { pt } : {}),
-    ...(de ? { de } : {}),
-  };
-}
-
-function buildSeedJournalTranslations(
-  id: string,
-): JournalEntry['translations'] | undefined {
-  const pt = UI_TRANSLATIONS.pt.journal.entries[id];
-  const de = UI_TRANSLATIONS.de.journal.entries[id];
-  if (!pt && !de) return undefined;
-  return {
-    ...(pt ? { pt } : {}),
-    ...(de ? { de } : {}),
-  };
-}
 
 let clientInstance: Client | null = null;
 let initPromise: Promise<void> | null = null;
@@ -269,436 +223,19 @@ async function runSchemaAndSeed(): Promise<void> {
     )
   `);
 
-  const seedFlagsRes = await db.execute(
-    `SELECT key, value FROM site_settings WHERE key IN (
-      'static_code_purged',
-      'seeded_categories_v1',
-      'seeded_projects_v1',
-      'seeded_journal_v1',
-      'upgraded_static_seed_v1',
-      'hero_image',
-      'hero_images',
-      'practice_image',
-      'model_image',
-      'site_content',
-      'hero_image_is_static',
-      'hero_images_is_static',
-      'practice_image_is_static',
-      'model_image_is_static',
-      'site_content_is_static'
-    )`,
-  );
-  const settingsFlagMap = new Map<string, string>();
-  for (const r of seedFlagsRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      settingsFlagMap.set(r.key, r.value);
-    }
-  }
-
-  // Once static code has been purged by Admin, never re-seed static data again.
-  if (settingsFlagMap.get('static_code_purged') === '1') {
-    return;
-  }
-
-  // Production Deploy Protection:
-  // If this database already has Cloudinary URLs, external HTTPS image URLs,
-  // user-managed rows (is_static_seed = 0), or user-edited site_settings (*_is_static = '0'),
-  // never run demo seeding or overwrite existing live data during a new deploy.
-  const [liveCountRes, cloudinaryCheckRes] = await Promise.all([
-    db.execute(`
-      SELECT
-        (SELECT COUNT(*) FROM portfolio_categories WHERE is_static_seed = 0) +
-        (SELECT COUNT(*) FROM projects WHERE is_static_seed = 0) +
-        (SELECT COUNT(*) FROM journal_entries WHERE is_static_seed = 0) AS live_rows,
-        (SELECT COUNT(*) FROM portfolio_categories) +
-        (SELECT COUNT(*) FROM projects) +
-        (SELECT COUNT(*) FROM journal_entries) AS total_rows
-    `),
-    db.execute(`
-      SELECT
-        (SELECT COUNT(*) FROM portfolio_categories WHERE LOWER(image) LIKE 'https://res.cloudinary.com/%') +
-        (SELECT COUNT(*) FROM projects WHERE LOWER(image) LIKE 'https://res.cloudinary.com/%' OR LOWER(gallery_json) LIKE '%https://res.cloudinary.com/%') +
-        (SELECT COUNT(*) FROM journal_entries WHERE LOWER(image) LIKE 'https://res.cloudinary.com/%' OR LOWER(gallery_json) LIKE '%https://res.cloudinary.com/%') +
-        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image') AND LOWER(value) LIKE '%https://res.cloudinary.com/%') AS cloudinary_refs,
-        (SELECT COUNT(*) FROM portfolio_categories WHERE LOWER(image) LIKE 'https://%' OR LOWER(image) LIKE 'http://%') +
-        (SELECT COUNT(*) FROM projects WHERE LOWER(image) LIKE 'https://%' OR LOWER(image) LIKE 'http://%' OR LOWER(gallery_json) LIKE '%https://%' OR LOWER(gallery_json) LIKE '%http://%') +
-        (SELECT COUNT(*) FROM journal_entries WHERE LOWER(image) LIKE 'https://%' OR LOWER(image) LIKE 'http://%' OR LOWER(gallery_json) LIKE '%https://%' OR LOWER(gallery_json) LIKE '%http://%') +
-        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image') AND (LOWER(value) LIKE '%https://%' OR LOWER(value) LIKE '%http://%')) AS remote_refs,
-        (SELECT COUNT(*) FROM portfolio_categories WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%') +
-        (SELECT COUNT(*) FROM projects WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%' OR gallery_json LIKE '%/assets/%' OR gallery_json LIKE '%/src/assets/%') +
-        (SELECT COUNT(*) FROM journal_entries WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%' OR gallery_json LIKE '%/assets/%' OR gallery_json LIKE '%/src/assets/%') +
-        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image') AND (value LIKE '%/assets/%' OR value LIKE '%/src/assets/%')) AS local_asset_refs
-    `),
-  ]);
-
-  const liveRows = Number(liveCountRes.rows[0]?.live_rows ?? 0);
-  const totalRows = Number(liveCountRes.rows[0]?.total_rows ?? 0);
-  const cloudinaryRefs = Number(cloudinaryCheckRes.rows[0]?.cloudinary_refs ?? 0);
-  const remoteRefs = Number(cloudinaryCheckRes.rows[0]?.remote_refs ?? 0);
-  const localAssetRefs = Number(cloudinaryCheckRes.rows[0]?.local_asset_refs ?? 0);
-  const hasNonStaticSetting =
-    settingsFlagMap.get('hero_images_is_static') === '0' ||
-    settingsFlagMap.get('hero_image_is_static') === '0' ||
-    settingsFlagMap.get('practice_image_is_static') === '0' ||
-    settingsFlagMap.get('model_image_is_static') === '0' ||
-    settingsFlagMap.get('site_content_is_static') === '0';
-
-  if (cloudinaryRefs > 0 || remoteRefs > 0 || liveRows > 0 || hasNonStaticSetting) {
-    const guardNowIso = new Date().toISOString();
-    for (const guardKey of [
-      'seeded_categories_v1',
-      'seeded_projects_v1',
-      'seeded_journal_v1',
-      'upgraded_static_seed_v1',
-    ]) {
-      await db.execute({
-        sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)`,
-        args: [guardKey, guardNowIso],
-      });
-    }
-
-    // If all active images in DB are already hosted remotely (Cloudinary / HTTPS, zero local demo asset paths left),
-    // automatically lock the database into 100% DB-authoritative mode so deploys never fall back
-    // to demonstrative static arrays or translations.
-    if ((cloudinaryRefs > 0 || remoteRefs > 0) && localAssetRefs === 0 && totalRows >= 0) {
-      if (!settingsFlagMap.has('site_content')) {
-        await db.execute({
-          sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES ('site_content', ?, ?)`,
-          args: [JSON.stringify(createDefaultSiteContent()), guardNowIso],
-        });
-        await db.execute({
-          sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES ('site_content_is_static', '0', ?)`,
-          args: [guardNowIso],
-        });
-      }
-      await Promise.all([
-        db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed != 0'),
-        db.execute('UPDATE projects SET is_static_seed = 0 WHERE is_static_seed != 0'),
-        db.execute('UPDATE journal_entries SET is_static_seed = 0 WHERE is_static_seed != 0'),
-        db.execute({
-          sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-          args: [guardNowIso],
-        }),
-      ]);
-      for (const flagKey of [
-        'hero_image_is_static',
-        'hero_images_is_static',
-        'practice_image_is_static',
-        'model_image_is_static',
-        'site_content_is_static',
-      ]) {
-        if (settingsFlagMap.has(flagKey.replace(/_is_static$/, ''))) {
-          await db.execute({
-            sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '0', ?)
-                  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-            args: [flagKey, guardNowIso],
-          });
-        }
-      }
-    }
-    return;
-  }
-
   const nowIso = new Date().toISOString();
-
-  // Backfill is_static_seed + PT/DE translations on existing untouched seed rows (one-time upgrade)
-  if (!settingsFlagMap.has('upgraded_static_seed_v1')) {
-    const [existingCats, existingProjs, existingJournals] = await Promise.all([
-      db.execute('SELECT id, code, title, category_line, meta_line, image, translations_json FROM portfolio_categories'),
-      db.execute('SELECT id, title, location, year, lead, image, translations_json FROM projects'),
-      db.execute('SELECT id, date, category, title, subtitle, image, translations_json FROM journal_entries'),
-    ]);
-
-    const catById = new Map(PORTFOLIO_CATEGORIES.map((c) => [c.id, c]));
-    for (const r of existingCats.rows) {
-      const id = String(r.id);
-      const base = catById.get(id);
-      if (
-        base &&
-        String(r.code) === base.code &&
-        String(r.title) === base.title &&
-        String(r.category_line) === base.categoryLine &&
-        String(r.meta_line) === base.metaLine &&
-        String(r.image) === base.image
-      ) {
-        const seedTr = buildSeedCategoryTranslations(id);
-        const currentTr = String(r.translations_json || '{}').trim();
-        await db.execute({
-          sql: `UPDATE portfolio_categories
-                SET is_static_seed = 1,
-                    translations_json = CASE WHEN ? = '{}' OR ? = '' THEN ? ELSE translations_json END
-                WHERE id = ?`,
-          args: [currentTr, currentTr, JSON.stringify(seedTr ?? {}), id],
-        });
-      }
-    }
-
-    const projById = new Map(PROJECTS.map((p) => [p.id, p]));
-    for (const r of existingProjs.rows) {
-      const id = String(r.id);
-      const base = projById.get(id);
-      if (
-        base &&
-        String(r.title) === base.title &&
-        String(r.location) === base.location &&
-        String(r.year) === base.year &&
-        String(r.lead) === base.lead &&
-        String(r.image) === base.image
-      ) {
-        const seedTr = buildSeedProjectTranslations(id);
-        const currentTr = String(r.translations_json || '{}').trim();
-        await db.execute({
-          sql: `UPDATE projects
-                SET is_static_seed = 1,
-                    translations_json = CASE WHEN ? = '{}' OR ? = '' THEN ? ELSE translations_json END
-                WHERE id = ?`,
-          args: [currentTr, currentTr, JSON.stringify(seedTr ?? {}), id],
-        });
-      }
-    }
-
-    const journalById = new Map(JOURNAL_ENTRIES.map((j) => [j.id, j]));
-    for (const r of existingJournals.rows) {
-      const id = String(r.id);
-      const base = journalById.get(id);
-      if (
-        base &&
-        String(r.date) === base.date &&
-        String(r.category) === base.category &&
-        String(r.title) === base.title &&
-        String(r.subtitle) === base.subtitle &&
-        String(r.image) === base.image
-      ) {
-        const seedTr = buildSeedJournalTranslations(id);
-        const currentTr = String(r.translations_json || '{}').trim();
-        await db.execute({
-          sql: `UPDATE journal_entries
-                SET is_static_seed = 1,
-                    translations_json = CASE WHEN ? = '{}' OR ? = '' THEN ? ELSE translations_json END
-                WHERE id = ?`,
-          args: [currentTr, currentTr, JSON.stringify(seedTr ?? {}), id],
-        });
-      }
-    }
-
+  for (const key of [
+    'static_code_purged',
+    'seeded_categories_v1',
+    'seeded_projects_v1',
+    'seeded_journal_v1',
+    'upgraded_static_seed_v1',
+  ]) {
     await db.execute({
       sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['upgraded_static_seed_v1', '1', nowIso],
+      args: [key, '1', nowIso],
     });
   }
-
-  // Idempotent seed for Hero slideshow, Practice, Studio image, and Site Content settings
-  if (!settingsFlagMap.has('hero_images')) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['hero_images', JSON.stringify(HERO_IMAGES), nowIso],
-    });
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['hero_images_is_static', '1', nowIso],
-    });
-    await db.execute({
-      sql: `UPDATE site_settings
-            SET value = ?, updated_at = ?
-            WHERE key = 'hero_image'
-              AND value = '/src/assets/images/color_hero_oak_stone_1795365610296.jpg'`,
-      args: [HERO_IMAGES[0], nowIso],
-    });
-  } else if (!settingsFlagMap.has('hero_images_is_static')) {
-    const isDefault = settingsFlagMap.get('hero_images') === JSON.stringify(HERO_IMAGES);
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['hero_images_is_static', isDefault ? '1' : '0', nowIso],
-    });
-  }
-
-  if (!settingsFlagMap.has('hero_image')) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['hero_image', HERO_IMAGE, nowIso],
-    });
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['hero_image_is_static', '1', nowIso],
-    });
-  } else if (!settingsFlagMap.has('hero_image_is_static')) {
-    const currentHero = settingsFlagMap.get('hero_image');
-    const isDefault = currentHero === HERO_IMAGE || currentHero === HERO_IMAGES[0];
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['hero_image_is_static', isDefault ? '1' : '0', nowIso],
-    });
-  }
-
-  if (!settingsFlagMap.has('practice_image')) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['practice_image', PRACTICE_IMAGE, nowIso],
-    });
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['practice_image_is_static', '1', nowIso],
-    });
-  } else if (!settingsFlagMap.has('practice_image_is_static')) {
-    const isDefault = settingsFlagMap.get('practice_image') === PRACTICE_IMAGE;
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['practice_image_is_static', isDefault ? '1' : '0', nowIso],
-    });
-  }
-
-  if (!settingsFlagMap.has('model_image')) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['model_image', MODEL_IMAGE, nowIso],
-    });
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['model_image_is_static', '1', nowIso],
-    });
-  } else if (!settingsFlagMap.has('model_image_is_static')) {
-    const isDefault = settingsFlagMap.get('model_image') === MODEL_IMAGE;
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['model_image_is_static', isDefault ? '1' : '0', nowIso],
-    });
-  }
-
-  if (!settingsFlagMap.has('site_content')) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['site_content', JSON.stringify(createDefaultSiteContent()), nowIso],
-    });
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['site_content_is_static', '1', nowIso],
-    });
-  } else if (!settingsFlagMap.has('site_content_is_static')) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-      args: ['site_content_is_static', '0', nowIso],
-    });
-  }
-
-  // Idempotent seed for initial Portfolio Categories (only on first run)
-  const catCount = await db.execute(
-    'SELECT COUNT(*) AS count FROM portfolio_categories',
-  );
-  const hasCategories = Number(catCount.rows[0]?.count ?? 0) > 0;
-  if (!hasCategories && !settingsFlagMap.has('seeded_categories_v1')) {
-    for (let i = 0; i < PORTFOLIO_CATEGORIES.length; i += 1) {
-      const cat = PORTFOLIO_CATEGORIES[i];
-      const tr = buildSeedCategoryTranslations(cat.id);
-      await db.execute({
-        sql: `INSERT OR IGNORE INTO portfolio_categories (id, code, title, category_line, meta_line, image, image_orientation, translations_json, sort_order, is_static_seed)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-        args: [
-          cat.id,
-          cat.code,
-          cat.title,
-          cat.categoryLine,
-          cat.metaLine,
-          cat.image,
-          cat.imageOrientation ?? 'vertical',
-          JSON.stringify(tr ?? {}),
-          i,
-        ],
-      });
-    }
-  }
-  await db.execute({
-    sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-    args: ['seeded_categories_v1', '1', nowIso],
-  });
-
-  // Idempotent seed for initial Projects (only on first run)
-  const projCount = await db.execute('SELECT COUNT(*) AS count FROM projects');
-  const hasProjects = Number(projCount.rows[0]?.count ?? 0) > 0;
-  if (!hasProjects && !settingsFlagMap.has('seeded_projects_v1')) {
-    for (let i = 0; i < PROJECTS.length; i += 1) {
-      const p = PROJECTS[i];
-      const tr = buildSeedProjectTranslations(p.id);
-      await db.execute({
-        sql: `INSERT OR IGNORE INTO projects (
-                id, floor, title, location, year, typology, portfolio_category,
-                category_line, medium, context, lead, image, image_orientation, gallery_json, steps_json,
-                translations_json, featured, sort_order, is_static_seed
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-        args: [
-          p.id,
-          p.floor,
-          p.title,
-          p.location,
-          p.year,
-          p.typology,
-          p.portfolioCategory,
-          p.categoryLine,
-          p.medium,
-          p.context,
-          p.lead,
-          p.image,
-          p.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
-          JSON.stringify(p.gallery),
-          JSON.stringify(p.steps),
-          JSON.stringify(tr ?? {}),
-          p.featured ? 1 : 0,
-          i,
-        ],
-      });
-    }
-  }
-  await db.execute({
-    sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-    args: ['seeded_projects_v1', '1', nowIso],
-  });
-
-  // Idempotent seed for initial Journal Entries (only on first run)
-  const journalCount = await db.execute(
-    'SELECT COUNT(*) AS count FROM journal_entries',
-  );
-  const hasJournal = Number(journalCount.rows[0]?.count ?? 0) > 0;
-  if (!hasJournal && !settingsFlagMap.has('seeded_journal_v1')) {
-    for (let i = 0; i < JOURNAL_ENTRIES.length; i += 1) {
-      const j = JOURNAL_ENTRIES[i];
-      const tr = buildSeedJournalTranslations(j.id);
-      await db.execute({
-        sql: `INSERT OR IGNORE INTO journal_entries (
-                id, date, category, title, subtitle, image, gallery_json,
-                credit_label, credit_value, secondary_label, secondary_value,
-                intro_paragraphs_json, large_heading, large_heading_text,
-                sub_heading, sub_heading_text, details_json, translations_json,
-                featured, sort_order, is_static_seed
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-        args: [
-          j.id,
-          j.date,
-          j.category,
-          j.title,
-          j.subtitle,
-          j.image,
-          JSON.stringify(j.gallery ?? []),
-          j.creditLabel,
-          j.creditValue,
-          j.secondaryLabel,
-          j.secondaryValue,
-          JSON.stringify(j.introParagraphs),
-          j.largeHeading,
-          j.largeHeadingText,
-          j.subHeading,
-          j.subHeadingText,
-          JSON.stringify(j.details),
-          JSON.stringify(tr ?? {}),
-          j.featured ? 1 : 0,
-          i,
-        ],
-      });
-    }
-  }
-  await db.execute({
-    sql: 'INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
-    args: ['seeded_journal_v1', '1', nowIso],
-  });
 }
 
 /**
@@ -731,15 +268,15 @@ export interface PublicPortfolioPayload {
 export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   if (!isPersistenceEnabled()) {
     return {
-      heroImage: HERO_IMAGE,
-      heroImages: HERO_IMAGES,
-      practiceImage: PRACTICE_IMAGE,
-      modelImage: MODEL_IMAGE,
-      categories: PORTFOLIO_CATEGORIES,
-      projects: PROJECTS,
-      journalEntries: JOURNAL_ENTRIES,
-      siteContent: createDefaultSiteContent(),
-      staticCodePurged: false,
+      heroImage: '',
+      heroImages: [],
+      practiceImage: '',
+      modelImage: '',
+      categories: [],
+      projects: [],
+      journalEntries: [],
+      siteContent: createEmptySiteContent(),
+      staticCodePurged: true,
     };
   }
 
@@ -766,13 +303,9 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
       `SELECT key, value FROM site_settings WHERE key IN (
         'hero_image',
         'hero_images',
-        'hero_image_is_static',
-        'hero_images_is_static',
         'practice_image',
-        'practice_image_is_static',
         'model_image',
-        'site_content',
-        'static_code_purged'
+        'site_content'
       )`,
     ),
     db.execute(
@@ -789,7 +322,7 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
     }
   }
 
-  const staticCodePurged = settingsMap.get('static_code_purged') === '1';
+  const staticCodePurged = true;
 
   let heroImages: string[] = [];
   const rawHeroSlides = settingsMap.get('hero_images');
@@ -806,34 +339,22 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
     }
   }
 
-  const singleHeroSetting = settingsMap.get('hero_image') ?? '';
-  const heroIsUserManaged =
-    settingsMap.get('hero_images_is_static') === '0' ||
-    settingsMap.get('hero_image_is_static') === '0';
-  if (!staticCodePurged && !heroIsUserManaged && heroImages.length === 0) {
-    heroImages = singleHeroSetting ? [singleHeroSetting] : HERO_IMAGES;
+  const singleHeroSetting = (settingsMap.get('hero_image') ?? '').trim();
+  if (heroImages.length === 0 && singleHeroSetting) {
+    heroImages = [singleHeroSetting];
   }
 
-  const heroImage =
-    heroImages[0] ||
-    singleHeroSetting ||
-    (staticCodePurged || heroIsUserManaged ? '' : HERO_IMAGE);
-  const practiceImage =
-    settingsMap.get('practice_image') ?? (staticCodePurged ? '' : PRACTICE_IMAGE);
-  const modelImage =
-    settingsMap.get('model_image') ?? (staticCodePurged ? '' : MODEL_IMAGE);
+  const heroImage = heroImages[0] || singleHeroSetting || '';
+  const practiceImage = settingsMap.get('practice_image') ?? '';
+  const modelImage = settingsMap.get('model_image') ?? '';
 
-  let siteContent: SiteContent = staticCodePurged
-    ? createEmptySiteContent()
-    : createDefaultSiteContent();
+  let siteContent: SiteContent = createEmptySiteContent();
   const rawSiteContent = settingsMap.get('site_content');
   if (rawSiteContent) {
     try {
       const parsed = JSON.parse(rawSiteContent) as Partial<SiteContent>;
       if (parsed && typeof parsed === 'object') {
-        const base = staticCodePurged
-          ? createEmptySiteContent()
-          : createDefaultSiteContent();
+        const base = createEmptySiteContent();
         siteContent = {
           heroWordmark:
             typeof parsed.heroWordmark === 'string'
@@ -874,7 +395,7 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
         };
       }
     } catch {
-      // keep base
+      // keep empty DB base
     }
   }
 
@@ -1091,62 +612,16 @@ export interface StaticSeedSummary {
 }
 
 export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
-  if (!isPersistenceEnabled()) {
-    return {
-      staticCodePurged: false,
-      categoriesStaticCount: PORTFOLIO_CATEGORIES.length,
-      projectsStaticCount: PROJECTS.length,
-      journalStaticCount: JOURNAL_ENTRIES.length,
-      siteSettingsStaticCount: 4,
-      totalStaticRecords:
-        PORTFOLIO_CATEGORIES.length + PROJECTS.length + JOURNAL_ENTRIES.length + 4,
-    };
+  if (isPersistenceEnabled()) {
+    await initDatabase();
   }
-
-  await initDatabase();
-  const db = getDb();
-
-  const [flagRes, catRes, projRes, journalRes] = await Promise.all([
-    db.execute(
-      `SELECT key, value FROM site_settings WHERE key IN (
-        'static_code_purged',
-        'hero_images_is_static',
-        'practice_image_is_static',
-        'site_content_is_static'
-      )`,
-    ),
-    db.execute('SELECT COUNT(*) AS count FROM portfolio_categories WHERE is_static_seed = 1'),
-    db.execute('SELECT COUNT(*) AS count FROM projects WHERE is_static_seed = 1'),
-    db.execute('SELECT COUNT(*) AS count FROM journal_entries WHERE is_static_seed = 1'),
-  ]);
-
-  const flags = new Map<string, string>();
-  for (const r of flagRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      flags.set(r.key, r.value);
-    }
-  }
-
-  const categoriesStaticCount = Number(catRes.rows[0]?.count ?? 0);
-  const projectsStaticCount = Number(projRes.rows[0]?.count ?? 0);
-  const journalStaticCount = Number(journalRes.rows[0]?.count ?? 0);
-  const siteSettingsStaticCount = [
-    'hero_images_is_static',
-    'practice_image_is_static',
-    'site_content_is_static',
-  ].filter((k) => flags.get(k) === '1').length;
-
   return {
-    staticCodePurged: flags.get('static_code_purged') === '1',
-    categoriesStaticCount,
-    projectsStaticCount,
-    journalStaticCount,
-    siteSettingsStaticCount,
-    totalStaticRecords:
-      categoriesStaticCount +
-      projectsStaticCount +
-      journalStaticCount +
-      siteSettingsStaticCount,
+    staticCodePurged: true,
+    categoriesStaticCount: 0,
+    projectsStaticCount: 0,
+    journalStaticCount: 0,
+    siteSettingsStaticCount: 0,
+    totalStaticRecords: 0,
   };
 }
 
@@ -1188,291 +663,26 @@ export async function synchronizeDatabaseContent(): Promise<DatabaseSyncResult> 
   const db = getDb();
   const nowIso = new Date().toISOString();
 
-  let syncedCategories = 0;
-  let restoredCategories = 0;
-  let syncedProjects = 0;
-  let restoredProjects = 0;
-  let syncedJournal = 0;
-  let restoredJournal = 0;
-  let syncedSiteSettings = 0;
-  let restoredSiteSettings = 0;
+  const [catPromote, projPromote, journalPromote] = await Promise.all([
+    db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed != 0'),
+    db.execute('UPDATE projects SET is_static_seed = 0 WHERE is_static_seed != 0'),
+    db.execute('UPDATE journal_entries SET is_static_seed = 0 WHERE is_static_seed != 0'),
+  ]);
 
-  // 1. Portfolio Categories
-  const existingCatsRes = await db.execute(
-    'SELECT id, translations_json, is_static_seed FROM portfolio_categories ORDER BY sort_order ASC, code ASC',
-  );
-  if (existingCatsRes.rows.length === 0) {
-    for (let i = 0; i < PORTFOLIO_CATEGORIES.length; i += 1) {
-      const cat = PORTFOLIO_CATEGORIES[i];
-      const tr = buildSeedCategoryTranslations(cat.id);
-      await saveCategory(
-        {
-          ...cat,
-          ...(tr ? { translations: tr } : {}),
-        },
-        i,
-      );
-      syncedCategories += 1;
-      restoredCategories += 1;
-    }
-  } else {
-    for (const row of existingCatsRes.rows) {
-      const id = String(row.id);
-      const currentTr = String(row.translations_json ?? '').trim();
-      const needsTr = currentTr === '' || currentTr === '{}';
-      const seedTr = needsTr ? buildSeedCategoryTranslations(id) : undefined;
-      const wasStatic = Number(row.is_static_seed ?? 0) === 1;
-
-      if (wasStatic || seedTr) {
-        await db.execute({
-          sql: `UPDATE portfolio_categories
-                SET is_static_seed = 0,
-                    translations_json = CASE WHEN ? = 1 THEN ? ELSE translations_json END
-                WHERE id = ?`,
-          args: [seedTr ? 1 : 0, JSON.stringify(seedTr ?? {}), id],
-        });
-        syncedCategories += 1;
-      }
-    }
-  }
-
-  // 2. Projects / Artworks
-  const existingProjRes = await db.execute(
-    'SELECT id, translations_json, is_static_seed FROM projects ORDER BY sort_order ASC, floor ASC',
-  );
-  if (existingProjRes.rows.length === 0) {
-    for (const p of PROJECTS) {
-      const tr = buildSeedProjectTranslations(p.id);
-      await saveProject({
-        ...p,
-        ...(tr ? { translations: tr } : {}),
-      });
-      syncedProjects += 1;
-      restoredProjects += 1;
-    }
-  } else {
-    for (const row of existingProjRes.rows) {
-      const id = String(row.id);
-      const currentTr = String(row.translations_json ?? '').trim();
-      const needsTr = currentTr === '' || currentTr === '{}';
-      const seedTr = needsTr ? buildSeedProjectTranslations(id) : undefined;
-      const wasStatic = Number(row.is_static_seed ?? 0) === 1;
-
-      if (wasStatic || seedTr) {
-        await db.execute({
-          sql: `UPDATE projects
-                SET is_static_seed = 0,
-                    translations_json = CASE WHEN ? = 1 THEN ? ELSE translations_json END
-                WHERE id = ?`,
-          args: [seedTr ? 1 : 0, JSON.stringify(seedTr ?? {}), id],
-        });
-        syncedProjects += 1;
-      }
-    }
-  }
-
-  // 3. Journal / Exhibitions Entries
-  const existingJournalRes = await db.execute(
-    'SELECT id, translations_json, is_static_seed FROM journal_entries ORDER BY sort_order ASC',
-  );
-  if (existingJournalRes.rows.length === 0) {
-    for (const j of JOURNAL_ENTRIES) {
-      const tr = buildSeedJournalTranslations(j.id);
-      await saveJournalEntry({
-        ...j,
-        ...(tr ? { translations: tr } : {}),
-      });
-      syncedJournal += 1;
-      restoredJournal += 1;
-    }
-  } else {
-    for (const row of existingJournalRes.rows) {
-      const id = String(row.id);
-      const currentTr = String(row.translations_json ?? '').trim();
-      const needsTr = currentTr === '' || currentTr === '{}';
-      const seedTr = needsTr ? buildSeedJournalTranslations(id) : undefined;
-      const wasStatic = Number(row.is_static_seed ?? 0) === 1;
-
-      if (wasStatic || seedTr) {
-        await db.execute({
-          sql: `UPDATE journal_entries
-                SET is_static_seed = 0,
-                    translations_json = CASE WHEN ? = 1 THEN ? ELSE translations_json END
-                WHERE id = ?`,
-          args: [seedTr ? 1 : 0, JSON.stringify(seedTr ?? {}), id],
-        });
-        syncedJournal += 1;
-      }
-    }
-  }
-
-  // 4. Site Settings (Hero Slideshow, Practice Image, Model Image, Site Content EN/PT/DE)
-  const settingsRes = await db.execute(
-    `SELECT key, value FROM site_settings WHERE key IN (
-      'hero_image',
-      'hero_images',
-      'practice_image',
-      'model_image',
-      'site_content',
-      'hero_image_is_static',
-      'hero_images_is_static',
-      'practice_image_is_static',
-      'model_image_is_static',
-      'site_content_is_static'
-    )`,
-  );
-  const settingsMap = new Map<string, string>();
-  for (const r of settingsRes.rows) {
-    if (typeof r.key === 'string' && typeof r.value === 'string') {
-      settingsMap.set(r.key, r.value);
-    }
-  }
-
-  let parsedHeroSlides: string[] = [];
-  const rawHeroSlides = settingsMap.get('hero_images');
-  if (rawHeroSlides) {
-    try {
-      const arr = JSON.parse(rawHeroSlides) as unknown;
-      if (Array.isArray(arr)) {
-        parsedHeroSlides = arr.filter(
-          (u): u is string => typeof u === 'string' && u.trim().length > 0,
-        );
-      }
-    } catch {
-      parsedHeroSlides = [];
-    }
-  }
-  const singleHero = (settingsMap.get('hero_image') ?? '').trim();
-  const currentHeroSlides =
-    parsedHeroSlides.length > 0
-      ? parsedHeroSlides
-      : singleHero
-        ? [singleHero]
-        : [];
-
-  if (currentHeroSlides.length === 0) {
-    await updateHeroImagesSetting(HERO_IMAGES, { markStatic: false });
-    syncedSiteSettings += 1;
-    restoredSiteSettings += 1;
-  } else {
-    const heroChanged =
-      parsedHeroSlides.length === 0 ||
-      settingsMap.get('hero_images_is_static') !== '0' ||
-      settingsMap.get('hero_image_is_static') !== '0';
-    await updateHeroImagesSetting(currentHeroSlides, { markStatic: false });
-    if (heroChanged) syncedSiteSettings += 1;
-  }
-
-  const currentPracticeImage = (settingsMap.get('practice_image') ?? '').trim();
-  if (!currentPracticeImage) {
-    await updateSiteImageSetting('practice_image', PRACTICE_IMAGE, {
-      markStatic: false,
+  for (const key of [
+    'hero_image_is_static',
+    'hero_images_is_static',
+    'practice_image_is_static',
+    'model_image_is_static',
+    'site_content_is_static',
+  ]) {
+    await db.execute({
+      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '0', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [key, nowIso],
     });
-    syncedSiteSettings += 1;
-    restoredSiteSettings += 1;
-  } else {
-    const changed = settingsMap.get('practice_image_is_static') !== '0';
-    await updateSiteImageSetting('practice_image', currentPracticeImage, {
-      markStatic: false,
-    });
-    if (changed) syncedSiteSettings += 1;
   }
 
-  const currentModelImage = (settingsMap.get('model_image') ?? '').trim();
-  if (!currentModelImage) {
-    await updateSiteImageSetting('model_image', MODEL_IMAGE, {
-      markStatic: false,
-    });
-    syncedSiteSettings += 1;
-    restoredSiteSettings += 1;
-  } else {
-    const changed = settingsMap.get('model_image_is_static') !== '0';
-    await updateSiteImageSetting('model_image', currentModelImage, {
-      markStatic: false,
-    });
-    if (changed) syncedSiteSettings += 1;
-  }
-
-  let parsedSiteContent: Partial<SiteContent> | null = null;
-  const rawSiteContent = settingsMap.get('site_content');
-  if (rawSiteContent) {
-    try {
-      const parsed = JSON.parse(rawSiteContent) as Partial<SiteContent>;
-      if (parsed && typeof parsed === 'object') {
-        parsedSiteContent = parsed;
-      }
-    } catch {
-      parsedSiteContent = null;
-    }
-  }
-
-  const siteContentIsEmpty =
-    !parsedSiteContent ||
-    (!parsedSiteContent.heroRole?.en?.trim() &&
-      !parsedSiteContent.biographyStatement?.en?.trim() &&
-      (!Array.isArray(parsedSiteContent.practiceDisciplines) ||
-        parsedSiteContent.practiceDisciplines.length === 0) &&
-      (!Array.isArray(parsedSiteContent.biographyStats) ||
-        parsedSiteContent.biographyStats.length === 0));
-
-  if (siteContentIsEmpty) {
-    await updateSiteContentSetting(createDefaultSiteContent(), {
-      markStatic: false,
-    });
-    syncedSiteSettings += 1;
-    restoredSiteSettings += 1;
-  } else {
-    const defaultContent = createDefaultSiteContent();
-    const mergedContent: SiteContent = {
-      heroWordmark:
-        typeof parsedSiteContent?.heroWordmark === 'string' &&
-        parsedSiteContent.heroWordmark.trim()
-          ? parsedSiteContent.heroWordmark
-          : defaultContent.heroWordmark,
-      heroRole: parsedSiteContent?.heroRole ?? defaultContent.heroRole,
-      heroOrigin: parsedSiteContent?.heroOrigin ?? defaultContent.heroOrigin,
-      practiceSubtitle:
-        parsedSiteContent?.practiceSubtitle ?? defaultContent.practiceSubtitle,
-      practiceDisciplines: Array.isArray(parsedSiteContent?.practiceDisciplines)
-        ? parsedSiteContent.practiceDisciplines
-        : defaultContent.practiceDisciplines,
-      biographySubtitle:
-        parsedSiteContent?.biographySubtitle ?? defaultContent.biographySubtitle,
-      biographyStatement:
-        parsedSiteContent?.biographyStatement ??
-        defaultContent.biographyStatement,
-      biographyVideoId:
-        typeof parsedSiteContent?.biographyVideoId === 'string'
-          ? parsedSiteContent.biographyVideoId
-          : defaultContent.biographyVideoId,
-      biographyVideoStart:
-        typeof parsedSiteContent?.biographyVideoStart === 'number'
-          ? parsedSiteContent.biographyVideoStart
-          : defaultContent.biographyVideoStart,
-      biographyCaption:
-        parsedSiteContent?.biographyCaption ?? defaultContent.biographyCaption,
-      biographyStats: Array.isArray(parsedSiteContent?.biographyStats)
-        ? parsedSiteContent.biographyStats
-        : defaultContent.biographyStats,
-      contactEmail:
-        typeof parsedSiteContent?.contactEmail === 'string'
-          ? parsedSiteContent.contactEmail
-          : defaultContent.contactEmail,
-      contactStudioName:
-        typeof parsedSiteContent?.contactStudioName === 'string'
-          ? parsedSiteContent.contactStudioName
-          : defaultContent.contactStudioName,
-      contactStudioLocation:
-        typeof parsedSiteContent?.contactStudioLocation === 'string'
-          ? parsedSiteContent.contactStudioLocation
-          : defaultContent.contactStudioLocation,
-    };
-    const changed = settingsMap.get('site_content_is_static') !== '0';
-    await updateSiteContentSetting(mergedContent, { markStatic: false });
-    if (changed) syncedSiteSettings += 1;
-  }
-
-  // Mark database as 100% DB-authoritative (no static code fallback)
   for (const key of [
     'static_code_purged',
     'seeded_categories_v1',
@@ -1496,16 +706,16 @@ export async function synchronizeDatabaseContent(): Promise<DatabaseSyncResult> 
   return {
     staticCodePurged: true,
     synced: {
-      categories: syncedCategories,
-      projects: syncedProjects,
-      journal: syncedJournal,
-      siteSettings: syncedSiteSettings,
+      categories: catPromote.rowsAffected,
+      projects: projPromote.rowsAffected,
+      journal: journalPromote.rowsAffected,
+      siteSettings: 0,
     },
     restoredFromEmpty: {
-      categories: restoredCategories,
-      projects: restoredProjects,
-      journal: restoredJournal,
-      siteSettings: restoredSiteSettings,
+      categories: 0,
+      projects: 0,
+      journal: 0,
+      siteSettings: 0,
     },
     totals: {
       categories: Number(catTotalRes.rows[0]?.count ?? 0),

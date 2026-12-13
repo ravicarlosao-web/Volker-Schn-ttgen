@@ -97,7 +97,7 @@ export function JournalArchiveModal({
   onSelectEntry,
 }: JournalArchiveModalProps) {
   const { language } = useLanguage();
-  const { journalEntries, staticCodePurged } = usePortfolioData();
+  const { journalEntries } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
   const tJournal = UI_TRANSLATIONS[language].journal;
 
@@ -152,7 +152,7 @@ export function JournalArchiveModal({
 
       <div className="divide-y divide-black/15">
         {filtered.map((entry) => {
-          const loc = getLocalizedJournalEntry(entry, language, staticCodePurged);
+          const loc = getLocalizedJournalEntry(entry, language);
           return (
             <button
               key={entry.id}
@@ -194,14 +194,10 @@ interface StartProjectModalProps {
 
 export function StartProjectModal({ onClose }: StartProjectModalProps) {
   const { language } = useLanguage();
-  const { siteContent, staticCodePurged } = usePortfolioData();
+  const { siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
-  const studioLoc =
-    siteContent.contactStudioLocation.trim() ||
-    (staticCodePurged ? '' : 'SINTRA, PORTUGAL');
-  const studioEmail =
-    siteContent.contactEmail.trim() ||
-    (staticCodePurged ? '' : 'mail@volker-schnuettgen.com');
+  const studioLoc = siteContent.contactStudioLocation.trim();
+  const studioEmail = siteContent.contactEmail.trim();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -250,7 +246,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
     <ModalShell
       title={t.enquiryDialogTitle}
       eyebrow={t.enquiryEyebrow}
-      rightMeta="SINTRA, PORTUGAL"
+      rightMeta={studioLoc || undefined}
       closeLabel={t.close}
       onClose={onClose}
     >
@@ -388,13 +384,15 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
 
 export function PrivacyModal({ onClose }: { onClose: () => void }) {
   const { language } = useLanguage();
+  const { siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
+  const studioLoc = siteContent.contactStudioLocation.trim();
 
   return (
     <ModalShell
       title={t.privacyTitle}
       eyebrow={t.privacyEyebrow}
-      rightMeta="SINTRA, PORTUGAL"
+      rightMeta={studioLoc || undefined}
       closeLabel={t.close}
       onClose={onClose}
     >

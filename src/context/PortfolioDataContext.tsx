@@ -42,7 +42,7 @@ const EMPTY_PAYLOAD: PortfolioPayload = {
   projects: [],
   journalEntries: [],
   siteContent: createEmptySiteContent(),
-  staticCodePurged: false,
+  staticCodePurged: true,
 };
 
 const PortfolioDataContext = createContext<PortfolioDataContextValue>({
