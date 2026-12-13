@@ -94,6 +94,11 @@ export function ProjectDetailPage({
           floor={localizedProject.floor}
           year={localizedProject.year}
           photos={artworkPhotos}
+          orientation={
+            localizedProject.imageOrientation === 'vertical'
+              ? 'vertical'
+              : 'horizontal'
+          }
           activeIndex={activePhotoIndex}
           onChangeIndex={setActivePhotoIndex}
           is3DOpen={is3DGalleryOpen}

@@ -171,6 +171,7 @@ async function runSchemaAndSeed(): Promise<void> {
       context TEXT NOT NULL,
       lead TEXT NOT NULL,
       image TEXT NOT NULL,
+      image_orientation TEXT NOT NULL DEFAULT 'horizontal',
       gallery_json TEXT NOT NULL,
       steps_json TEXT NOT NULL,
       translations_json TEXT NOT NULL DEFAULT '{}',
@@ -223,6 +224,11 @@ async function runSchemaAndSeed(): Promise<void> {
     if (table === 'portfolio_categories' && !colNames.has('image_orientation')) {
       await db.execute(
         `ALTER TABLE portfolio_categories ADD COLUMN image_orientation TEXT NOT NULL DEFAULT 'vertical'`,
+      );
+    }
+    if (table === 'projects' && !colNames.has('image_orientation')) {
+      await db.execute(
+        `ALTER TABLE projects ADD COLUMN image_orientation TEXT NOT NULL DEFAULT 'horizontal'`,
       );
     }
     if (table === 'journal_entries' && !colNames.has('gallery_json')) {
@@ -616,9 +622,9 @@ async function runSchemaAndSeed(): Promise<void> {
       await db.execute({
         sql: `INSERT OR IGNORE INTO projects (
                 id, floor, title, location, year, typology, portfolio_category,
-                category_line, medium, context, lead, image, gallery_json, steps_json,
+                category_line, medium, context, lead, image, image_orientation, gallery_json, steps_json,
                 translations_json, featured, sort_order, is_static_seed
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         args: [
           p.id,
           p.floor,
@@ -632,6 +638,7 @@ async function runSchemaAndSeed(): Promise<void> {
           p.context,
           p.lead,
           p.image,
+          p.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
           JSON.stringify(p.gallery),
           JSON.stringify(p.steps),
           JSON.stringify(tr ?? {}),
@@ -919,6 +926,8 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
     const translations = parseTranslations<ProjectItem['translations']>(
       r.translations_json,
     );
+    const imageOrientation =
+      String(r.image_orientation) === 'vertical' ? 'vertical' : 'horizontal';
 
     return {
       id: String(r.id),
@@ -933,6 +942,7 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
       context: String(r.context),
       lead: String(r.lead),
       image: String(r.image),
+      imageOrientation,
       gallery,
       steps,
       featured: Boolean(Number(r.featured)),
@@ -1932,12 +1942,15 @@ export async function saveProject(project: ProjectItem): Promise<void> {
     order = Number(maxRes.rows[0]?.max_order ?? -1) + 1;
   }
 
+  const orientation =
+    project.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
+
   await db.execute({
     sql: `INSERT INTO projects (
             id, floor, title, location, year, typology, portfolio_category,
-            category_line, medium, context, lead, image, gallery_json, steps_json,
+            category_line, medium, context, lead, image, image_orientation, gallery_json, steps_json,
             translations_json, featured, sort_order, is_static_seed
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
           ON CONFLICT(id) DO UPDATE SET
             floor = excluded.floor,
             title = excluded.title,
@@ -1950,6 +1963,7 @@ export async function saveProject(project: ProjectItem): Promise<void> {
             context = excluded.context,
             lead = excluded.lead,
             image = excluded.image,
+            image_orientation = excluded.image_orientation,
             gallery_json = excluded.gallery_json,
             steps_json = excluded.steps_json,
             translations_json = excluded.translations_json,
@@ -1968,6 +1982,7 @@ export async function saveProject(project: ProjectItem): Promise<void> {
       project.context,
       project.lead,
       project.image,
+      orientation,
       JSON.stringify(project.gallery),
       JSON.stringify(project.steps),
       JSON.stringify(project.translations ?? {}),

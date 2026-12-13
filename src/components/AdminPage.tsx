@@ -397,6 +397,7 @@ function createEmptyProject(defaultCategory: string): ProjectItem {
     context: 'SINTRA STUDIO',
     lead: '',
     image: '',
+    imageOrientation: 'horizontal',
     gallery: [],
     steps: [
       { label: 'Material', text: '' },
@@ -600,6 +601,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     createEmptyProject(categories[0]?.id ?? 'STONE'),
   );
   const [workSaving, setWorkSaving] = useState(false);
+  const [workBatchUploadTotal, setWorkBatchUploadTotal] = useState(0);
+  const workGalleryMultiInputRef = useRef<HTMLInputElement | null>(null);
 
   // Journal state
   const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
@@ -760,7 +763,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
   }, [token, fetchAdminStatusAndEnquiries]);
 
   const handleUploadImage = useCallback(
-    async (file: File): Promise<string | null> => {
+    async (
+      file: File,
+      options?: { silent?: boolean },
+    ): Promise<string | null> => {
       if (!token) return null;
 
       const allowedTypes = new Set([
@@ -857,7 +863,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
           return null;
         }
 
-        notify('ok', 'Image uploaded to Cloudinary.');
+        if (!options?.silent) {
+          notify('ok', 'Image uploaded to Cloudinary.');
+        }
         return verifyBody.url;
       } catch {
         notify('err', 'Network error uploading image.');
@@ -867,6 +875,42 @@ export function AdminPage({ onExit }: AdminPageProps) {
       }
     },
     [token, adminFetch, notify],
+  );
+
+  const handleBatchUploadWorkGallery = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      setWorkBatchUploadTotal(files.length);
+      const uploadedUrls: string[] = [];
+      try {
+        const BATCH_SIZE = 3;
+        for (let i = 0; i < files.length; i += BATCH_SIZE) {
+          const chunk = files.slice(i, i + BATCH_SIZE);
+          const results = await Promise.all(
+            chunk.map((f) => handleUploadImage(f, { silent: true })),
+          );
+          for (const url of results) {
+            if (url) uploadedUrls.push(url);
+          }
+        }
+
+        if (uploadedUrls.length > 0) {
+          setWorkDraft((d) => ({
+            ...d,
+            gallery: [...d.gallery.filter((u) => Boolean(u.trim())), ...uploadedUrls],
+          }));
+          notify(
+            'ok',
+            `Added ${uploadedUrls.length} gallery photograph${uploadedUrls.length === 1 ? '' : 's'}.`,
+          );
+        }
+      } finally {
+        setWorkBatchUploadTotal(0);
+      }
+    },
+    [handleUploadImage, notify],
   );
 
   const handleSetupAdmin = async (e: React.FormEvent) => {
@@ -1230,6 +1274,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
     setWorkDraft({
       ...work,
+      imageOrientation:
+        work.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
       gallery: Array.isArray(work.gallery) ? [...work.gallery] : [],
       steps: [
         { label: work.steps?.[0]?.label ?? 'Material', text: work.steps?.[0]?.text ?? '' },
@@ -1310,6 +1356,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
         .filter(Boolean);
       const payload = {
         ...workDraft,
+        imageOrientation:
+          workDraft.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
         gallery: cleanedGallery,
         translations:
           Object.keys(cleanedTranslations).length > 0
@@ -3752,11 +3800,21 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       <img
                         src={work.image}
                         alt={work.title}
-                        className="w-14 h-16 object-cover border border-black/15 shrink-0"
+                        className={
+                          work.imageOrientation === 'vertical'
+                            ? 'w-12 h-16 object-cover border border-black/15 shrink-0'
+                            : 'w-16 h-11 object-cover border border-black/15 shrink-0'
+                        }
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#666666]">
-                          {work.floor} · {work.portfolioCategory} · {work.year}
+                          {work.floor} · {work.portfolioCategory} · {work.year} ·{' '}
+                          {work.imageOrientation === 'vertical'
+                            ? 'VERTICAL'
+                            : 'HORIZONTAL'}
+                          {work.gallery.length > 0
+                            ? ` · +${work.gallery.length} PHOTO${work.gallery.length === 1 ? '' : 'S'}`
+                            : ''}
                         </span>
                         <h3 className="text-[16px] font-normal text-black truncate">
                           {work.title}
@@ -4184,44 +4242,155 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </>
               )}
 
+              <div className="space-y-2.5 pt-2 border-t border-black/15">
+                <span className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
+                  PRIMARY / INITIAL PHOTO FORMAT *
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        value: 'horizontal',
+                        label: 'HORIZONTAL (16:10)',
+                        hint: 'Landscape opening frame when viewing work',
+                      },
+                      {
+                        value: 'vertical',
+                        label: 'VERTICAL (3:4)',
+                        hint: 'Portrait opening frame for tall sculptures',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active =
+                      (workDraft.imageOrientation ?? 'horizontal') === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setWorkDraft((d) => ({
+                            ...d,
+                            imageOrientation: opt.value,
+                          }))
+                        }
+                        className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-black text-white border-black'
+                            : 'bg-white text-black border-black/25 hover:border-black'
+                        }`}
+                      >
+                        <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
+                          {opt.label}
+                        </span>
+                        <span
+                          className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
+                            active ? 'text-white/75' : 'text-[#666666]'
+                          }`}
+                        >
+                          {opt.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <ImageField
-                label="PRIMARY ARTWORK IMAGE *"
+                label={
+                  workDraft.imageOrientation === 'vertical'
+                    ? 'PRIMARY / INITIAL ARTWORK PHOTO (VERTICAL 3:4) *'
+                    : 'PRIMARY / INITIAL ARTWORK PHOTO (HORIZONTAL 16:10) *'
+                }
                 value={workDraft.image}
                 onChange={(url) =>
                   setWorkDraft((d) => ({ ...d, image: url }))
                 }
                 onUploadFile={handleUploadImage}
                 cloudinaryConfigured={cloudinaryConfigured}
+                previewAspect={
+                  workDraft.imageOrientation === 'vertical'
+                    ? 'aspect-[3/4] max-w-[200px]'
+                    : 'aspect-[16/10] max-w-[320px]'
+                }
               />
 
               <div className="space-y-4 pt-3 border-t border-black/15">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                      GALLERY PHOTOGRAPHS ({workDraft.gallery.length})
+                      GALLERY PHOTOGRAPHS ({workDraft.gallery.length} · UNLIMITED)
                     </span>
                     <p className="mt-0.5 text-[12px] text-[#595959]">
-                      Add as many detail and installation views as needed.
+                      Add as many detail, angle, and exhibition photographs as needed (no limit).
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setWorkDraft((d) => ({
-                        ...d,
-                        gallery: [...d.gallery, ''],
-                      }))
-                    }
-                    className="inline-flex items-center gap-1.5 border border-black px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>ADD GALLERY PHOTO</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {cloudinaryConfigured && (
+                      <>
+                        <input
+                          ref={workGalleryMultiInputRef}
+                          type="file"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          onChange={(e) => {
+                            if (e.target.files?.length) {
+                              void handleBatchUploadWorkGallery(e.target.files);
+                            }
+                            e.target.value = '';
+                          }}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={workBatchUploadTotal > 0}
+                          onClick={() => workGalleryMultiInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 border border-black bg-black text-white px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {workBatchUploadTotal > 0
+                              ? `UPLOADING ${workBatchUploadTotal} PHOTOS...`
+                              : 'UPLOAD MULTIPLE PHOTOS'}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWorkDraft((d) => ({
+                          ...d,
+                          gallery: [...d.gallery, ''],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1.5 border border-black px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>ADD PHOTO SLOT</span>
+                    </button>
+                  </div>
                 </div>
+
+                {cloudinaryConfigured && (
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (e.dataTransfer.files?.length) {
+                        void handleBatchUploadWorkGallery(e.dataTransfer.files);
+                      }
+                    }}
+                    className="border border-dashed border-black/25 hover:border-black/60 bg-[#fafafa] px-4 py-3 text-center transition-colors"
+                  >
+                    <span className="font-mono text-[9.5px] tracking-[0.12em] uppercase text-[#595959]">
+                      DRAG & DROP MULTIPLE PHOTOS HERE OR CLICK &ldquo;UPLOAD MULTIPLE PHOTOS&rdquo; ABOVE (UNLIMITED)
+                    </span>
+                  </div>
+                )}
 
                 {workDraft.gallery.length === 0 ? (
                   <div className="border border-dashed border-black/20 p-4 text-[12px] text-[#666666] font-mono uppercase tracking-[0.08em]">
-                    No additional gallery photos yet — click ADD GALLERY PHOTO to add views.
+                    No additional gallery photos yet — upload multiple files at once or click ADD PHOTO SLOT.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

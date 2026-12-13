@@ -1004,6 +1004,8 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
     const context = cleanString(req.body?.context, 160) || `${location} · ${year}`;
     const lead = cleanString(req.body?.lead, 600, true);
     const image = cleanString(req.body?.image, 1200);
+    const imageOrientation: 'vertical' | 'horizontal' =
+      req.body?.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
 
     if (!rawSlug || !title || !lead || !isSafeAssetUrl(image)) {
       res.status(400).json({
@@ -1064,6 +1066,7 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
       context,
       lead,
       image,
+      imageOrientation,
       gallery,
       steps,
       featured: Boolean(req.body?.featured),
@@ -1097,6 +1100,8 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     const context = cleanString(req.body?.context, 160);
     const lead = cleanString(req.body?.lead, 600, true);
     const image = cleanString(req.body?.image, 1200);
+    const imageOrientation: 'vertical' | 'horizontal' =
+      req.body?.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
 
     if (!id || !title || !lead || !isSafeAssetUrl(image)) {
       res.status(400).json({ error: 'Invalid work payload.' });
@@ -1158,6 +1163,7 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       context: context || location,
       lead,
       image,
+      imageOrientation,
       gallery,
       steps,
       featured: Boolean(req.body?.featured),

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactEventHandler } from 'react';
 
 interface ArchitecturalImageProps {
   src: string;
@@ -7,6 +7,7 @@ interface ArchitecturalImageProps {
   fallbackTitle?: string;
   style?: CSSProperties;
   draggable?: boolean;
+  onLoad?: ReactEventHandler<HTMLImageElement>;
 }
 
 export function ArchitecturalImage({
@@ -16,6 +17,7 @@ export function ArchitecturalImage({
   fallbackTitle,
   style,
   draggable,
+  onLoad,
 }: ArchitecturalImageProps) {
   const [hasError, setHasError] = useState(false);
 
@@ -55,6 +57,7 @@ export function ArchitecturalImage({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
+      onLoad={onLoad}
       style={style}
       draggable={draggable}
       className={className}

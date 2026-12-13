@@ -30,6 +30,7 @@ interface ArtworkGalleryStageProps {
   floor: string;
   year: string;
   photos: string[];
+  orientation?: 'vertical' | 'horizontal';
   activeIndex: number;
   onChangeIndex: (index: number) => void;
   is3DOpen: boolean;
@@ -44,6 +45,7 @@ export function ArtworkGalleryStage({
   floor,
   year,
   photos,
+  orientation = 'horizontal',
   activeIndex,
   onChangeIndex,
   is3DOpen,
@@ -63,7 +65,20 @@ export function ArtworkGalleryStage({
   const currentSrc = safePhotos[safeIndex] ?? '';
 
   const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
+  const [portraitBySrc, setPortraitBySrc] = useState<Record<string, boolean>>({});
   const touchStartXRef = useRef<number | null>(null);
+
+  const handleImageLoad = useCallback(
+    (src: string, e: React.SyntheticEvent<HTMLImageElement>) => {
+      const img = e.currentTarget;
+      if (!img.naturalWidth || !img.naturalHeight) return;
+      const isPortrait = img.naturalHeight > img.naturalWidth * 1.05;
+      setPortraitBySrc((prev) =>
+        prev[src] === isPortrait ? prev : { ...prev, [src]: isPortrait },
+      );
+    },
+    [],
+  );
 
   const goPrev = useCallback(() => {
     if (count <= 1) return;
@@ -108,50 +123,72 @@ export function ArtworkGalleryStage({
 
   const formatNum = (n: number) => String(n + 1).padStart(2, '0');
 
+  const isVerticalPrimary = orientation === 'vertical';
+  const currentNaturalIsPortrait = portraitBySrc[currentSrc];
+  const currentFitsFrame =
+    currentNaturalIsPortrait === undefined
+      ? true
+      : isVerticalPrimary === currentNaturalIsPortrait;
+
   return (
     <>
       <div className="mt-10">
-        {/* Main Inline Slide Viewport */}
+        {/* Main Inline Slide Viewport (adapts responsively to vertical vs horizontal orientation) */}
         <div
-          className="relative aspect-[16/10] w-full overflow-hidden bg-[#F2F2F2] group select-none"
+          className={
+            isVerticalPrimary
+              ? 'relative w-full overflow-hidden bg-[#F4F4F4] py-4 sm:py-6 px-3 sm:px-6 group select-none'
+              : 'relative aspect-[16/10] max-h-[78vh] w-full overflow-hidden bg-[#F2F2F2] group select-none'
+          }
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <AnimatePresence initial={false} mode="wait" custom={slideDirection}>
-            <motion.div
-              key={`${currentSrc}-${safeIndex}`}
-              custom={slideDirection}
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 0.35, x: slideDirection * 24 }
-              }
-              animate={{ opacity: 1, x: 0 }}
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0.25, x: -slideDirection * 24 }
-              }
-              transition={{
-                duration: shouldReduceMotion ? 0.01 : 0.32,
-                ease: EASE_OUT_EXPO,
-              }}
-              className="w-full h-full"
-            >
-              <ArchitecturalImage
-                src={currentSrc}
-                alt={`${title} (${year}) — ${safeIndex + 1}/${count}`}
-                fallbackTitle={title}
-                className="w-full h-full object-cover"
-              />
-            </motion.div>
-          </AnimatePresence>
-
-          {/* Subtle Gradient Vignette along Bottom for Clean Legibility of Center Prompt */}
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/35 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-          />
+            className={
+              isVerticalPrimary
+                ? 'relative aspect-[3/4] w-full max-w-[360px] sm:max-w-[440px] md:max-w-[490px] lg:max-w-[520px] max-h-[76vh] mx-auto overflow-hidden bg-[#EAEAEA]'
+                : 'relative w-full h-full overflow-hidden'
+            }
+          >
+            <AnimatePresence initial={false} mode="wait" custom={slideDirection}>
+              <motion.div
+                key={`${currentSrc}-${safeIndex}`}
+                custom={slideDirection}
+                initial={
+                  shouldReduceMotion
+                    ? { opacity: 1 }
+                    : { opacity: 0.35, x: slideDirection * 24 }
+                }
+                animate={{ opacity: 1, x: 0 }}
+                exit={
+                  shouldReduceMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0.25, x: -slideDirection * 24 }
+                }
+                transition={{
+                  duration: shouldReduceMotion ? 0.01 : 0.32,
+                  ease: EASE_OUT_EXPO,
+                }}
+                className="w-full h-full"
+              >
+                <ArchitecturalImage
+                  src={currentSrc}
+                  alt={`${title} (${year}) — ${safeIndex + 1}/${count}`}
+                  fallbackTitle={title}
+                  onLoad={(e) => handleImageLoad(currentSrc, e)}
+                  className={`w-full h-full ${
+                    currentFitsFrame ? 'object-cover' : 'object-contain'
+                  }`}
+                />
+              </motion.div>
+            </AnimatePresence>
+
+            {/* Subtle Gradient Vignette along Bottom for Clean Legibility of Center Prompt */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/35 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+            />
+          </div>
 
           {/* Left Lateral Click Zone (Previous Photograph) */}
           {count > 1 && (
@@ -174,7 +211,7 @@ export function ArtworkGalleryStage({
             aria-label={gt.clickCenterHint}
             className={`absolute inset-y-0 ${
               count > 1 ? 'left-[18%] right-[18%] sm:left-[15%] sm:right-[15%]' : 'inset-x-0'
-            } z-10 flex items-end justify-center pb-4 sm:pb-5 cursor-pointer group/center focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white`}
+            } z-10 flex items-end justify-center pb-5 sm:pb-7 cursor-pointer group/center focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white`}
           >
             <span className="inline-flex items-center gap-2 px-3.5 py-2 bg-white/92 text-black border border-black/20 font-mono text-[10px] tracking-[0.14em] uppercase transition-all duration-200 opacity-90 sm:opacity-0 sm:translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible/center:opacity-100 group-focus-visible/center:translate-y-0 group-hover/center:bg-black group-hover/center:text-white group-hover/center:border-black shadow-sm">
               <Layers className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -257,6 +294,9 @@ export function ArtworkGalleryStage({
           floor={floor}
           year={year}
           photos={safePhotos}
+          orientation={orientation}
+          portraitBySrc={portraitBySrc}
+          onImageLoad={handleImageLoad}
           activeIndex={safeIndex}
           onChangeIndex={onChangeIndex}
           onClose={onClose3D}
@@ -271,6 +311,9 @@ interface Artwork3DGalleryModalProps {
   floor: string;
   year: string;
   photos: string[];
+  orientation: 'vertical' | 'horizontal';
+  portraitBySrc: Record<string, boolean>;
+  onImageLoad: (src: string, e: React.SyntheticEvent<HTMLImageElement>) => void;
   activeIndex: number;
   onChangeIndex: (index: number) => void;
   onClose: () => void;
@@ -281,6 +324,9 @@ function Artwork3DGalleryModal({
   floor,
   year,
   photos,
+  orientation,
+  portraitBySrc,
+  onImageLoad,
   activeIndex,
   onChangeIndex,
   onClose,
@@ -292,9 +338,12 @@ function Artwork3DGalleryModal({
   const [viewMode, setViewMode] = useState<'carousel' | 'detail'>('carousel');
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [stageWidth, setStageWidth] = useState<number>(
-    typeof window !== 'undefined' ? window.innerWidth : 1200,
-  );
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    height: typeof window !== 'undefined' ? window.innerHeight * 0.72 : 680,
+  });
+  const stageWidth = stageSize.width;
+  const stageHeight = stageSize.height;
   const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -342,11 +391,15 @@ function Artwork3DGalleryModal({
     };
   }, []);
 
-  // Measure 3D stage width for responsive perspective spacing
+  // Measure 3D stage width & height for responsive perspective spacing
   useEffect(() => {
     const el = stageRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const update = () => setStageWidth(el.clientWidth || window.innerWidth);
+    const update = () =>
+      setStageSize({
+        width: el.clientWidth || window.innerWidth,
+        height: el.clientHeight || window.innerHeight * 0.72,
+      });
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
@@ -474,11 +527,25 @@ function Artwork3DGalleryModal({
 
   // Responsive card dimensions and spacing for the 3D spatial corridor
   const isMobile = stageWidth < 640;
-  const centerCardWidth = isMobile
-    ? Math.min(stageWidth - 56, 330)
-    : Math.min(stageWidth * 0.52, 680);
-  const centerCardHeight = Math.round(centerCardWidth * 0.64);
-  const lateralStep = isMobile ? centerCardWidth * 0.72 : centerCardWidth * 0.68;
+  const isVerticalModal = orientation === 'vertical';
+  const maxCardHeight = Math.max(220, Math.round(stageHeight * 0.7));
+  const centerCardWidth = isVerticalModal
+    ? isMobile
+      ? Math.min(stageWidth - 84, Math.round(maxCardHeight * 0.75), 300)
+      : Math.min(stageWidth * 0.34, Math.round(maxCardHeight * 0.75), 420)
+    : isMobile
+      ? Math.min(stageWidth - 56, 330)
+      : Math.min(stageWidth * 0.52, Math.round(maxCardHeight / 0.64), 680);
+  const centerCardHeight = isVerticalModal
+    ? Math.min(maxCardHeight, Math.round(centerCardWidth / 0.75))
+    : Math.min(maxCardHeight, Math.round(centerCardWidth * 0.64));
+  const lateralStep = isVerticalModal
+    ? isMobile
+      ? centerCardWidth * 0.86
+      : centerCardWidth * 0.94
+    : isMobile
+      ? centerCardWidth * 0.72
+      : centerCardWidth * 0.68;
 
   const getSignedOffset = (index: number) => {
     let offset = index - safeIndex;
@@ -650,7 +717,13 @@ function Artwork3DGalleryModal({
                           src={src}
                           alt={`${title} — ${idx + 1}/${count}`}
                           fallbackTitle={`${title} (${idx + 1})`}
-                          className="w-full h-full object-cover pointer-events-none"
+                          onLoad={(e) => onImageLoad(src, e)}
+                          className={`w-full h-full pointer-events-none ${
+                            portraitBySrc[src] === undefined ||
+                            portraitBySrc[src] === isVerticalModal
+                              ? 'object-cover'
+                              : 'object-contain bg-[#111111]'
+                          }`}
                         />
 
                         {/* Architectural Frame Number & Inspect Prompt on Center Panel */}

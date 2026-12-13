@@ -86,6 +86,7 @@ export interface ProjectItem {
   context: string;
   lead: string;
   image: string;
+  imageOrientation?: CoverImageOrientation;
   gallery: string[];
   steps: [ProjectStep, ProjectStep, ProjectStep];
   featured: boolean;
