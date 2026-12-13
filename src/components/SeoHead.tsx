@@ -153,14 +153,16 @@ function truncateDesc(text: string, max = 158): string {
 }
 
 function toAbsoluteUrl(origin: string, assetPath: string): string {
-  if (/^https?:\/\//i.test(assetPath)) return assetPath;
-  if (assetPath.startsWith('/')) {
-    if (assetPath.startsWith('/src/assets/')) {
-      return `${origin}/assets/aistudio/image_f7f5a308.png`;
+  const trimmed = assetPath.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('/src/assets/')) {
+      return '';
     }
-    return `${origin}${assetPath}`;
+    return `${origin}${trimmed}`;
   }
-  return `${origin}/assets/aistudio/image_f7f5a308.png`;
+  return '';
 }
 
 export function SeoHead({
@@ -323,12 +325,16 @@ export function SeoHead({
     upsertMeta('property', 'og:type', ogType);
     upsertMeta('property', 'og:title', pageTitle);
     upsertMeta('property', 'og:description', pageDescription);
-    upsertMeta('property', 'og:image', ogImage);
+    if (ogImage) {
+      upsertMeta('property', 'og:image', ogImage);
+    }
     upsertMeta('property', 'og:url', canonical);
     upsertMeta('property', 'og:locale', baseMeta.locale);
     upsertMeta('name', 'twitter:title', pageTitle);
     upsertMeta('name', 'twitter:description', pageDescription);
-    upsertMeta('name', 'twitter:image', ogImage);
+    if (ogImage) {
+      upsertMeta('name', 'twitter:image', ogImage);
+    }
 
     upsertLink('canonical', canonical);
     if (!isAdminRoute) {

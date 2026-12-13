@@ -5,20 +5,12 @@ import {
   useEffect,
   useState,
 } from 'react';
-import {
-  HERO_IMAGE,
-  HERO_IMAGES,
-  JOURNAL_ENTRIES,
-  MODEL_IMAGE,
-  PORTFOLIO_CATEGORIES,
-  PRACTICE_IMAGE,
-  PROJECTS,
-  type JournalEntry,
-  type PortfolioCategoryItem,
-  type ProjectItem,
+import type {
+  JournalEntry,
+  PortfolioCategoryItem,
+  ProjectItem,
 } from '../data/formtectureData';
 import {
-  createDefaultSiteContent,
   createEmptySiteContent,
   type SiteContent,
 } from '../data/siteContent';
@@ -52,15 +44,15 @@ interface PortfolioDataContextValue extends PortfolioPayload {
 }
 
 const INITIAL_PAYLOAD: PortfolioPayload = {
-  heroImage: HERO_IMAGE,
-  heroImages: HERO_IMAGES,
-  practiceImage: PRACTICE_IMAGE,
-  modelImage: MODEL_IMAGE,
-  categories: PORTFOLIO_CATEGORIES,
-  projects: PROJECTS,
-  journalEntries: JOURNAL_ENTRIES,
-  siteContent: createDefaultSiteContent(),
-  staticCodePurged: false,
+  heroImage: '',
+  heroImages: [],
+  practiceImage: '',
+  modelImage: '',
+  categories: [],
+  projects: [],
+  journalEntries: [],
+  siteContent: createEmptySiteContent(),
+  staticCodePurged: true,
   dataMeta: {
     source: 'fallback',
     dbConnected: false,

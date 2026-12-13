@@ -278,17 +278,17 @@ async function setDatabaseWipedFlag(db: Client, wiped: boolean): Promise<void> {
   });
 }
 
-function createBaselinePortfolioPayload(): PublicPortfolioPayload {
+function createEmptyPortfolioPayload(): PublicPortfolioPayload {
   return {
-    heroImage: HERO_IMAGE,
-    heroImages: [...HERO_IMAGES],
-    practiceImage: PRACTICE_IMAGE,
-    modelImage: MODEL_IMAGE,
-    categories: PORTFOLIO_CATEGORIES,
-    projects: PROJECTS,
-    journalEntries: JOURNAL_ENTRIES,
-    siteContent: createDefaultSiteContent(),
-    staticCodePurged: false,
+    heroImage: '',
+    heroImages: [],
+    practiceImage: '',
+    modelImage: '',
+    categories: [],
+    projects: [],
+    journalEntries: [],
+    siteContent: createEmptySiteContent(),
+    staticCodePurged: true,
     dataMeta: {
       source: 'memory',
       dbConnected: false,
@@ -544,16 +544,6 @@ async function runSchemaAndSeed(): Promise<void> {
   }
 
   await createSchemaTables(db);
-
-  const purgedRes = await db.execute({
-    sql: "SELECT value FROM site_settings WHERE key = 'static_code_purged' LIMIT 1",
-    args: [],
-  });
-  if (String(purgedRes.rows[0]?.value ?? '') === '1') {
-    return;
-  }
-
-  await seedBaselineToDb(db, { markStatic: true });
 }
 
 /**
@@ -1042,7 +1032,7 @@ export async function wipeDatabaseAndDropTables(options?: {
 
 export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   if (!isPersistenceEnabled()) {
-    return createBaselinePortfolioPayload();
+    return createEmptyPortfolioPayload();
   }
 
   await initDatabase();
