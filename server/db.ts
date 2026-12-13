@@ -93,6 +93,108 @@ export function getDb(): Client {
   throw new Error('Database client not initialized. Call initDatabase() first.');
 }
 
+export function sanitizeDbErrorMessage(err: unknown): string {
+  if (err instanceof DatabaseNotConfiguredError) {
+    return 'Turso database is not configured (missing TURSO_DATABASE_URL).';
+  }
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '').trim()
+      : '';
+  let msg = err instanceof Error ? err.message : String(err ?? 'Unknown database error');
+  msg = msg
+    .replace(/(libsql|https?):\/\/[^\s'"`]+/gi, '[redacted-url]')
+    .replace(/Bearer\s+[^\s'"`]+/gi, 'Bearer [redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (msg.length > 160) {
+    msg = `${msg.slice(0, 157)}...`;
+  }
+  if (code && !msg.includes(code)) {
+    return `${code}: ${msg}`;
+  }
+  return msg || 'Database connection failed.';
+}
+
+function isMissingTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /no such table|does not exist/i.test(msg);
+}
+
+function isMissingColumnError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /no such column|has no column named/i.test(msg);
+}
+
+function quoteIdent(ident: string): string {
+  return `"${ident.replace(/"/g, '""')}"`;
+}
+
+function extractCatalogTableName(row: Record<string, unknown>): string {
+  const indexed = row as unknown as Record<number, unknown>;
+  const raw = row.name ?? row.NAME ?? indexed[0];
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+async function listUserTables(db: Client): Promise<Map<string, string>> {
+  const tableMap = new Map<string, string>();
+  const catalogQueries = [
+    "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name ASC",
+    "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name ASC",
+  ];
+  for (const sql of catalogQueries) {
+    try {
+      const res = await db.execute(sql);
+      for (const r of res.rows) {
+        const name = extractCatalogTableName(r as Record<string, unknown>);
+        if (!name || name.startsWith('sqlite_')) continue;
+        const lower = name.toLowerCase();
+        if (!tableMap.has(lower)) {
+          tableMap.set(lower, name);
+        }
+      }
+      if (tableMap.size > 0) break;
+    } catch {
+      // Try fallback sqlite catalog view
+    }
+  }
+  return tableMap;
+}
+
+async function queryTableSafe(
+  db: Client,
+  tableMap: Map<string, string>,
+  canonicalName: string,
+  primarySqlBuilder: (quotedTableName: string) => string,
+  fallbackSqlBuilder?: (quotedTableName: string) => string,
+): Promise<{ exists: boolean; rows: Array<Record<string, unknown>> }> {
+  const actualName = tableMap.get(canonicalName.toLowerCase()) ?? canonicalName;
+  const quoted = quoteIdent(actualName);
+  try {
+    const res = await db.execute(primarySqlBuilder(quoted));
+    return { exists: true, rows: res.rows as Array<Record<string, unknown>> };
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      return { exists: false, rows: [] };
+    }
+    if (fallbackSqlBuilder && isMissingColumnError(err)) {
+      try {
+        const fallbackRes = await db.execute(fallbackSqlBuilder(quoted));
+        return {
+          exists: true,
+          rows: fallbackRes.rows as Array<Record<string, unknown>>,
+        };
+      } catch (fallbackErr) {
+        if (isMissingTableError(fallbackErr)) {
+          return { exists: false, rows: [] };
+        }
+        throw fallbackErr;
+      }
+    }
+    throw err;
+  }
+}
+
 export async function pingDatabase(): Promise<boolean> {
   if (!isPersistenceEnabled()) return false;
   try {
@@ -102,6 +204,70 @@ export async function pingDatabase(): Promise<boolean> {
   } catch (err) {
     console.error('[db] Database health ping failed:', err);
     return false;
+  }
+}
+
+export interface DatabaseHealthDiagnostics {
+  dbStatus: 'ok' | 'error';
+  dbError: string | null;
+  tablesPresent: number;
+  schemaTables: string[];
+  counts: {
+    siteSettings: number;
+    heroImages: number;
+    categories: number;
+    projects: number;
+    journalEntries: number;
+  };
+}
+
+export async function getDatabaseHealthDiagnostics(): Promise<DatabaseHealthDiagnostics> {
+  if (!isPersistenceEnabled()) {
+    return {
+      dbStatus: 'error',
+      dbError: 'Turso database is not configured (missing TURSO_DATABASE_URL).',
+      tablesPresent: 0,
+      schemaTables: [],
+      counts: {
+        siteSettings: 0,
+        heroImages: 0,
+        categories: 0,
+        projects: 0,
+        journalEntries: 0,
+      },
+    };
+  }
+
+  try {
+    const db = await ensureDbClient();
+    await db.execute('SELECT 1');
+    const { parsed, tablesPresent, schemaTables, counts } =
+      await readPortfolioFromDb(db);
+    return {
+      dbStatus: 'ok',
+      dbError: null,
+      tablesPresent,
+      schemaTables,
+      counts: {
+        ...counts,
+        heroImages: parsed.heroImages.length,
+      },
+    };
+  } catch (err) {
+    console.error('[db] Database health diagnostics failed:', err);
+    return {
+      dbStatus: 'error',
+      dbError: sanitizeDbErrorMessage(err),
+      tablesPresent: 0,
+      schemaTables: [],
+      counts: {
+        siteSettings: 0,
+        heroImages: 0,
+        categories: 0,
+        projects: 0,
+        journalEntries: 0,
+      },
+    };
   }
 }
 
@@ -252,6 +418,11 @@ async function upgradeExistingTablesColumns(
         `ALTER TABLE journal_entries ADD COLUMN gallery_json TEXT NOT NULL DEFAULT '[]'`,
       );
     }
+    if (!colNames.has('sort_order')) {
+      await db.execute(
+        `ALTER TABLE ${table} ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
   }
 }
 
@@ -300,6 +471,14 @@ function createEmptyPortfolioPayload(): PublicPortfolioPayload {
       dbConnected: false,
       tursoConfigured: isTursoCloudConfigured(),
       tablesPresent: 0,
+      schemaTables: [],
+      counts: {
+        siteSettings: 0,
+        heroImages: 0,
+        categories: 0,
+        projects: 0,
+        journalEntries: 0,
+      },
       fetchedAt: new Date().toISOString(),
     },
   };
@@ -340,6 +519,14 @@ export interface PortfolioDataMeta {
   dbConnected: boolean;
   tursoConfigured: boolean;
   tablesPresent: number;
+  schemaTables?: string[];
+  counts?: {
+    siteSettings: number;
+    heroImages: number;
+    categories: number;
+    projects: number;
+    journalEntries: number;
+  };
   fetchedAt: string;
 }
 
@@ -398,6 +585,10 @@ function parseStringArray(raw: unknown, normalizeUrls = false): string[] {
 }
 
 function parseLocalizedTextField(raw: unknown): LocalizedText {
+  if (typeof raw === 'string') {
+    const cleaned = asStr(raw);
+    return { en: cleaned, pt: cleaned, de: cleaned };
+  }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { en: '', pt: '', de: '' };
   }
@@ -410,7 +601,11 @@ function parseLocalizedTextField(raw: unknown): LocalizedText {
 }
 
 function parseLocalizedTagsField(raw: unknown): LocalizedTags {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (Array.isArray(raw)) {
+    const list = parseStringArray(raw, false);
+    return { en: list, pt: list, de: list };
+  }
+  if (!raw || typeof raw !== 'object') {
     return { en: [], pt: [], de: [] };
   }
   const rec = raw as Record<string, unknown>;
@@ -419,6 +614,16 @@ function parseLocalizedTagsField(raw: unknown): LocalizedTags {
     pt: parseStringArray(rec.pt, false),
     de: parseStringArray(rec.de, false),
   };
+}
+
+function parseFeaturedFlag(val: unknown): boolean {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0;
+  if (typeof val === 'string') {
+    const trimmed = val.trim().toLowerCase();
+    return trimmed === '1' || trimmed === 'true' || trimmed === 'yes';
+  }
+  return false;
 }
 
 function parsePortfolioRows(
@@ -450,14 +655,18 @@ function parsePortfolioRows(
 
   const settingsMap = new Map<string, string>();
   for (const r of settingsRows) {
-    const key = asStr(r.key);
-    const value = asStr(r.value);
+    const indexed = r as unknown as Record<number, unknown>;
+    const key = asStr(r.key ?? indexed[0]).trim();
+    const value = asStr(r.value ?? indexed[1]);
     if (key) {
       settingsMap.set(key, value);
     }
   }
 
-  let heroImages = parseStringArray(settingsMap.get('hero_images'), true);
+  let heroImages = parseStringArray(
+    settingsMap.get('hero_images') ?? settingsMap.get('hero_slides'),
+    true,
+  );
   const singleHeroSetting = normalizeAssetUrl(settingsMap.get('hero_image') ?? '');
   if (heroImages.length === 0 && singleHeroSetting) {
     heroImages = [singleHeroSetting];
@@ -603,7 +812,7 @@ function parsePortfolioRows(
       imageOrientation,
       gallery,
       steps,
-      featured: Boolean(Number(r.featured ?? 0)),
+      featured: parseFeaturedFlag(r.featured),
       ...(translations ? { translations } : {}),
     };
   });
@@ -638,7 +847,7 @@ function parsePortfolioRows(
       subHeading: asStr(r.sub_heading),
       subHeadingText: asStr(r.sub_heading_text),
       details,
-      featured: Boolean(Number(r.featured ?? 0)),
+      featured: parseFeaturedFlag(r.featured),
       ...(translations ? { translations } : {}),
     };
   });
@@ -697,105 +906,107 @@ export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport>
   }
 
   const db = await ensureDbClient();
-  const masterRes = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table'",
-  );
-  const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
+  const tableMap = await listUserTables(db);
 
-  const settingsPromise = existingNames.has('site_settings')
-    ? db.execute(
-        `SELECT key, value FROM site_settings WHERE key IN (
-          'hero_image',
-          'hero_images',
-          'practice_image',
-          'model_image',
-          'site_content',
-          'static_code_purged'
-        )`,
-      )
-    : Promise.resolve({ rows: [] as Array<Record<string, unknown>> });
+  const [settingsResult, catResult, projResult, journalResult, enquiriesResult] =
+    await Promise.all([
+      queryTableSafe(db, tableMap, 'site_settings', (t) => `SELECT * FROM ${t}`),
+      queryTableSafe(
+        db,
+        tableMap,
+        'portfolio_categories',
+        (t) => `SELECT * FROM ${t} ORDER BY sort_order ASC, code ASC`,
+        (t) => `SELECT * FROM ${t}`,
+      ),
+      queryTableSafe(
+        db,
+        tableMap,
+        'projects',
+        (t) => `SELECT * FROM ${t} ORDER BY sort_order ASC, floor ASC`,
+        (t) => `SELECT * FROM ${t}`,
+      ),
+      queryTableSafe(
+        db,
+        tableMap,
+        'journal_entries',
+        (t) => `SELECT * FROM ${t} ORDER BY sort_order ASC`,
+        (t) => `SELECT * FROM ${t}`,
+      ),
+      queryTableSafe(
+        db,
+        tableMap,
+        'enquiries',
+        (t) => `SELECT COUNT(*) AS count FROM ${t}`,
+      ),
+    ]);
 
-  const settingsCountPromise = existingNames.has('site_settings')
-    ? db.execute('SELECT COUNT(*) AS count FROM site_settings')
-    : Promise.resolve({ rows: [{ count: 0 }] });
-
-  const catPromise = existingNames.has('portfolio_categories')
-    ? db.execute('SELECT * FROM portfolio_categories ORDER BY sort_order ASC, code ASC')
-    : Promise.resolve({ rows: [] as Array<Record<string, unknown>> });
-
-  const projPromise = existingNames.has('projects')
-    ? db.execute('SELECT * FROM projects ORDER BY sort_order ASC, floor ASC')
-    : Promise.resolve({ rows: [] as Array<Record<string, unknown>> });
-
-  const journalPromise = existingNames.has('journal_entries')
-    ? db.execute('SELECT * FROM journal_entries ORDER BY sort_order ASC')
-    : Promise.resolve({ rows: [] as Array<Record<string, unknown>> });
-
-  const enquiriesCountPromise = existingNames.has('enquiries')
-    ? db.execute('SELECT COUNT(*) AS count FROM enquiries')
-    : Promise.resolve({ rows: [{ count: 0 }] });
-
-  const [
-    settingsRes,
-    settingsCountRes,
-    catRes,
-    projRes,
-    journalRes,
-    enquiriesCountRes,
-  ] = await Promise.all([
-    settingsPromise,
-    settingsCountPromise,
-    catPromise,
-    projPromise,
-    journalPromise,
-    enquiriesCountPromise,
-  ]);
+  const detectedSet = new Set<string>(tableMap.keys());
+  if (settingsResult.exists) detectedSet.add('site_settings');
+  if (catResult.exists) detectedSet.add('portfolio_categories');
+  if (projResult.exists) detectedSet.add('projects');
+  if (journalResult.exists) detectedSet.add('journal_entries');
+  if (enquiriesResult.exists) detectedSet.add('enquiries');
 
   const tablesPresent = CONTENT_TABLES.filter((name) =>
-    existingNames.has(name),
+    detectedSet.has(name),
   ).length;
+  const schemaTables = Array.from(
+    new Set([...tableMap.values(), ...detectedSet]),
+  ).sort();
+
+  const parsed = parsePortfolioRows(
+    settingsResult.rows,
+    catResult.rows,
+    projResult.rows,
+    journalResult.rows,
+  );
 
   const portfolio: PublicPortfolioPayload = {
-    ...parsePortfolioRows(
-      settingsRes.rows as Array<Record<string, unknown>>,
-      catRes.rows as Array<Record<string, unknown>>,
-      projRes.rows as Array<Record<string, unknown>>,
-      journalRes.rows as Array<Record<string, unknown>>,
-    ),
+    ...parsed,
     dataMeta: {
       source: isTursoCloudConfigured() ? 'turso' : 'sqlite',
       dbConnected: true,
       tursoConfigured: isTursoCloudConfigured(),
       tablesPresent,
+      schemaTables,
+      counts: {
+        siteSettings: settingsResult.rows.length,
+        heroImages: parsed.heroImages.length,
+        categories: parsed.categories.length,
+        projects: parsed.projects.length,
+        journalEntries: parsed.journalEntries.length,
+      },
       fetchedAt: new Date().toISOString(),
     },
   };
 
-  const enquiriesCount = Number(enquiriesCountRes.rows[0]?.count ?? 0);
+  const enquiriesCount = enquiriesResult.exists
+    ? Number(enquiriesResult.rows[0]?.count ?? 0)
+    : 0;
   const tables: TableInspectionEntry[] = [
     {
       name: 'site_settings',
-      exists: existingNames.has('site_settings'),
-      rowCount: Number(settingsCountRes.rows[0]?.count ?? 0),
+      exists: settingsResult.exists,
+      rowCount: settingsResult.rows.length,
     },
     {
       name: 'portfolio_categories',
-      exists: existingNames.has('portfolio_categories'),
+      exists: catResult.exists,
       rowCount: portfolio.categories.length,
     },
     {
       name: 'projects',
-      exists: existingNames.has('projects'),
+      exists: projResult.exists,
       rowCount: portfolio.projects.length,
     },
     {
       name: 'journal_entries',
-      exists: existingNames.has('journal_entries'),
+      exists: journalResult.exists,
       rowCount: portfolio.journalEntries.length,
     },
     {
       name: 'enquiries',
-      exists: existingNames.has('enquiries'),
+      exists: enquiriesResult.exists,
       rowCount: enquiriesCount,
     },
   ];
@@ -850,48 +1061,82 @@ export async function wipeDatabaseAndDropTables(options?: {
 async function readPortfolioFromDb(db: Client): Promise<{
   parsed: PublicPortfolioPayload;
   tablesPresent: number;
+  schemaTables: string[];
+  counts: {
+    siteSettings: number;
+    heroImages: number;
+    categories: number;
+    projects: number;
+    journalEntries: number;
+  };
 }> {
-  const masterRes = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table'",
-  );
-  const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
+  const tableMap = await listUserTables(db);
+
+  const [settingsResult, catResult, projResult, journalResult] =
+    await Promise.all([
+      queryTableSafe(db, tableMap, 'site_settings', (t) => `SELECT * FROM ${t}`),
+      queryTableSafe(
+        db,
+        tableMap,
+        'portfolio_categories',
+        (t) => `SELECT * FROM ${t} ORDER BY sort_order ASC, code ASC`,
+        (t) => `SELECT * FROM ${t}`,
+      ),
+      queryTableSafe(
+        db,
+        tableMap,
+        'projects',
+        (t) => `SELECT * FROM ${t} ORDER BY sort_order ASC, floor ASC`,
+        (t) => `SELECT * FROM ${t}`,
+      ),
+      queryTableSafe(
+        db,
+        tableMap,
+        'journal_entries',
+        (t) => `SELECT * FROM ${t} ORDER BY sort_order ASC`,
+        (t) => `SELECT * FROM ${t}`,
+      ),
+    ]);
+
+  const detectedSet = new Set<string>(tableMap.keys());
+  if (settingsResult.exists) detectedSet.add('site_settings');
+  if (catResult.exists) detectedSet.add('portfolio_categories');
+  if (projResult.exists) detectedSet.add('projects');
+  if (journalResult.exists) detectedSet.add('journal_entries');
 
   const tablesPresent = CONTENT_TABLES.filter((name) =>
-    existingNames.has(name),
+    detectedSet.has(name),
   ).length;
-
-  const [settingsRes, catRes, projRes, journalRes] = await Promise.all([
-    existingNames.has('site_settings')
-      ? db.execute(
-          `SELECT key, value FROM site_settings WHERE key IN (
-            'hero_image',
-            'hero_images',
-            'practice_image',
-            'model_image',
-            'site_content',
-            'static_code_purged'
-          )`,
-        )
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    existingNames.has('portfolio_categories')
-      ? db.execute('SELECT * FROM portfolio_categories ORDER BY sort_order ASC, code ASC')
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    existingNames.has('projects')
-      ? db.execute('SELECT * FROM projects ORDER BY sort_order ASC, floor ASC')
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    existingNames.has('journal_entries')
-      ? db.execute('SELECT * FROM journal_entries ORDER BY sort_order ASC')
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-  ]);
+  const schemaTables = Array.from(
+    new Set([...tableMap.values(), ...detectedSet]),
+  ).sort();
 
   const parsed = parsePortfolioRows(
-    settingsRes.rows as Array<Record<string, unknown>>,
-    catRes.rows as Array<Record<string, unknown>>,
-    projRes.rows as Array<Record<string, unknown>>,
-    journalRes.rows as Array<Record<string, unknown>>,
+    settingsResult.rows,
+    catResult.rows,
+    projResult.rows,
+    journalResult.rows,
   );
 
-  return { parsed, tablesPresent };
+  const counts = {
+    siteSettings: settingsResult.rows.length,
+    heroImages: parsed.heroImages.length,
+    categories: parsed.categories.length,
+    projects: parsed.projects.length,
+    journalEntries: parsed.journalEntries.length,
+  };
+
+  if (tablesPresent === 0) {
+    console.warn(
+      '[db] Connected to database, but 0 portfolio tables exist yet.',
+      {
+        source: isTursoCloudConfigured() ? 'turso' : 'sqlite',
+        schemaTables,
+      },
+    );
+  }
+
+  return { parsed, tablesPresent, schemaTables, counts };
 }
 
 /**
@@ -900,11 +1145,12 @@ async function readPortfolioFromDb(db: Client): Promise<{
  */
 export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   if (!isPersistenceEnabled()) {
-    return createEmptyPortfolioPayload();
+    throw new DatabaseNotConfiguredError();
   }
 
   const db = await ensureDbClient();
-  const { parsed, tablesPresent } = await readPortfolioFromDb(db);
+  const { parsed, tablesPresent, schemaTables, counts } =
+    await readPortfolioFromDb(db);
 
   return {
     ...parsed,
@@ -914,6 +1160,8 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
       dbConnected: true,
       tursoConfigured: isTursoCloudConfigured(),
       tablesPresent,
+      schemaTables,
+      counts,
       fetchedAt: new Date().toISOString(),
     },
   };
@@ -995,38 +1243,43 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
     };
   }
   const db = await ensureDbClient();
-  const masterRes = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table'",
-  );
-  const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
+  const tableMap = await listUserTables(db);
 
-  const [catRes, projRes, journalRes, settingsRes] = await Promise.all([
-    existingNames.has('portfolio_categories')
-      ? db.execute('SELECT COUNT(*) AS count FROM portfolio_categories WHERE is_static_seed = 1')
-      : Promise.resolve({ rows: [{ count: 0 }] }),
-    existingNames.has('projects')
-      ? db.execute('SELECT COUNT(*) AS count FROM projects WHERE is_static_seed = 1')
-      : Promise.resolve({ rows: [{ count: 0 }] }),
-    existingNames.has('journal_entries')
-      ? db.execute('SELECT COUNT(*) AS count FROM journal_entries WHERE is_static_seed = 1')
-      : Promise.resolve({ rows: [{ count: 0 }] }),
-    existingNames.has('site_settings')
-      ? db.execute(
-          `SELECT key, value FROM site_settings WHERE key IN (
-            'hero_image_is_static',
-            'hero_images_is_static',
-            'practice_image_is_static',
-            'model_image_is_static',
-            'site_content_is_static'
-          )`,
-        )
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-  ]).catch(() => [
-    { rows: [{ count: 0 }] },
-    { rows: [{ count: 0 }] },
-    { rows: [{ count: 0 }] },
-    { rows: [] as Array<Record<string, unknown>> },
+  const safeCountStatic = async (tableName: string): Promise<number> => {
+    const res = await queryTableSafe(
+      db,
+      tableMap,
+      tableName,
+      (t) => `SELECT COUNT(*) AS count FROM ${t} WHERE is_static_seed = 1`,
+      (t) => `SELECT 0 AS count FROM ${t} LIMIT 1`,
+    ).catch(() => ({ exists: false, rows: [] as Array<Record<string, unknown>> }));
+    return res.exists ? Number(res.rows[0]?.count ?? 0) : 0;
+  };
+
+  const [
+    categoriesStaticCount,
+    projectsStaticCount,
+    journalStaticCount,
+    settingsResult,
+  ] = await Promise.all([
+    safeCountStatic('portfolio_categories'),
+    safeCountStatic('projects'),
+    safeCountStatic('journal_entries'),
+    queryTableSafe(
+      db,
+      tableMap,
+      'site_settings',
+      (t) =>
+        `SELECT key, value FROM ${t} WHERE key IN (
+          'hero_image_is_static',
+          'hero_images_is_static',
+          'practice_image_is_static',
+          'model_image_is_static',
+          'site_content_is_static'
+        )`,
+    ).catch(() => ({ exists: false, rows: [] as Array<Record<string, unknown>> })),
   ]);
+  const settingsRes = { rows: settingsResult.rows };
 
   const map = new Map<string, string>();
   for (const r of settingsRes.rows) {
@@ -1034,9 +1287,6 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
     const val = asStr(r.value);
     if (key) map.set(key, val);
   }
-  const categoriesStaticCount = Number(catRes.rows[0]?.count ?? 0);
-  const projectsStaticCount = Number(projRes.rows[0]?.count ?? 0);
-  const journalStaticCount = Number(journalRes.rows[0]?.count ?? 0);
   const siteSettingsStaticCount = [
     'hero_image_is_static',
     'hero_images_is_static',
@@ -1492,27 +1742,20 @@ export async function replaceAssetUrlsInDatabase(
   };
 
   const db = await ensureDbClient();
-  const masterRes = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table'",
-  );
-  const existingNames = new Set(masterRes.rows.map((r) => String(r.name)));
+  const tableMap = await listUserTables(db);
   const nowIso = new Date().toISOString();
 
   const [settingsRes, catsRes, projsRes, journalsRes] = await Promise.all([
-    existingNames.has('site_settings')
-      ? db.execute(
-          `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
-        )
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    existingNames.has('portfolio_categories')
-      ? db.execute('SELECT id, image FROM portfolio_categories')
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    existingNames.has('projects')
-      ? db.execute('SELECT id, image, gallery_json FROM projects')
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    existingNames.has('journal_entries')
-      ? db.execute('SELECT id, image, gallery_json FROM journal_entries')
-      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
+    queryTableSafe(
+      db,
+      tableMap,
+      'site_settings',
+      (t) =>
+        `SELECT key, value FROM ${t} WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
+    ),
+    queryTableSafe(db, tableMap, 'portfolio_categories', (t) => `SELECT id, image FROM ${t}`),
+    queryTableSafe(db, tableMap, 'projects', (t) => `SELECT id, image, gallery_json FROM ${t}`),
+    queryTableSafe(db, tableMap, 'journal_entries', (t) => `SELECT id, image, gallery_json FROM ${t}`),
   ]);
 
   const settings = new Map<string, string>();
@@ -1686,56 +1929,59 @@ export async function saveCategory(
 
 export async function categoryExists(id: string): Promise<boolean> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='portfolio_categories'",
-  );
-  if (tableCheck.rows.length === 0) return false;
-  const res = await db.execute({
-    sql: 'SELECT 1 FROM portfolio_categories WHERE id = ? LIMIT 1',
-    args: [id],
-  });
-  return res.rows.length > 0;
+  try {
+    const res = await db.execute({
+      sql: 'SELECT 1 FROM portfolio_categories WHERE id = ? LIMIT 1',
+      args: [id],
+    });
+    return res.rows.length > 0;
+  } catch (err) {
+    if (isMissingTableError(err)) return false;
+    throw err;
+  }
 }
 
 export async function getCategoryImageUrls(id: string): Promise<string[]> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='portfolio_categories'",
-  );
-  if (tableCheck.rows.length === 0) return [];
-  const res = await db.execute({
-    sql: 'SELECT image FROM portfolio_categories WHERE id = ? LIMIT 1',
-    args: [id],
-  });
-  if (res.rows.length === 0) return [];
-  const img = normalizeAssetUrl(res.rows[0].image);
-  return img ? [img] : [];
+  try {
+    const res = await db.execute({
+      sql: 'SELECT image FROM portfolio_categories WHERE id = ? LIMIT 1',
+      args: [id],
+    });
+    if (res.rows.length === 0) return [];
+    const img = normalizeAssetUrl(res.rows[0].image);
+    return img ? [img] : [];
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
+  }
 }
 
 export async function getSiteImageUrls(): Promise<string[]> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='site_settings'",
-  );
-  if (tableCheck.rows.length === 0) return [];
-  const res = await db.execute(
-    `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
-  );
-  const urls = new Set<string>();
-  for (const r of res.rows) {
-    const key = asStr(r.key);
-    const value = asStr(r.value).trim();
-    if (!value) continue;
-    if (key === 'hero_images') {
-      for (const u of parseStringArray(value, true)) {
-        urls.add(u);
+  try {
+    const res = await db.execute(
+      `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
+    );
+    const urls = new Set<string>();
+    for (const r of res.rows) {
+      const key = asStr(r.key);
+      const value = asStr(r.value).trim();
+      if (!value) continue;
+      if (key === 'hero_images') {
+        for (const u of parseStringArray(value, true)) {
+          urls.add(u);
+        }
+      } else {
+        const normalized = normalizeAssetUrl(value);
+        if (normalized) urls.add(normalized);
       }
-    } else {
-      const normalized = normalizeAssetUrl(value);
-      if (normalized) urls.add(normalized);
     }
+    return Array.from(urls);
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
   }
-  return Array.from(urls);
 }
 
 export async function removeCategory(id: string): Promise<{
@@ -1796,35 +2042,37 @@ export async function removeCategory(id: string): Promise<{
 
 export async function projectExists(id: string): Promise<boolean> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='projects'",
-  );
-  if (tableCheck.rows.length === 0) return false;
-  const res = await db.execute({
-    sql: 'SELECT 1 FROM projects WHERE id = ? LIMIT 1',
-    args: [id],
-  });
-  return res.rows.length > 0;
+  try {
+    const res = await db.execute({
+      sql: 'SELECT 1 FROM projects WHERE id = ? LIMIT 1',
+      args: [id],
+    });
+    return res.rows.length > 0;
+  } catch (err) {
+    if (isMissingTableError(err)) return false;
+    throw err;
+  }
 }
 
 export async function getProjectImageUrls(id: string): Promise<string[]> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='projects'",
-  );
-  if (tableCheck.rows.length === 0) return [];
-  const res = await db.execute({
-    sql: 'SELECT image, gallery_json FROM projects WHERE id = ? LIMIT 1',
-    args: [id],
-  });
-  if (res.rows.length === 0) return [];
-  const urls = new Set<string>();
-  const cover = normalizeAssetUrl(res.rows[0].image);
-  if (cover) urls.add(cover);
-  for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
-    urls.add(item);
+  try {
+    const res = await db.execute({
+      sql: 'SELECT image, gallery_json FROM projects WHERE id = ? LIMIT 1',
+      args: [id],
+    });
+    if (res.rows.length === 0) return [];
+    const urls = new Set<string>();
+    const cover = normalizeAssetUrl(res.rows[0].image);
+    if (cover) urls.add(cover);
+    for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
+      urls.add(item);
+    }
+    return Array.from(urls);
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
   }
-  return Array.from(urls);
 }
 
 export async function saveProject(project: ProjectItem): Promise<void> {
@@ -1910,35 +2158,37 @@ export async function removeProject(id: string): Promise<boolean> {
 
 export async function journalEntryExists(id: string): Promise<boolean> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='journal_entries'",
-  );
-  if (tableCheck.rows.length === 0) return false;
-  const res = await db.execute({
-    sql: 'SELECT 1 FROM journal_entries WHERE id = ? LIMIT 1',
-    args: [id],
-  });
-  return res.rows.length > 0;
+  try {
+    const res = await db.execute({
+      sql: 'SELECT 1 FROM journal_entries WHERE id = ? LIMIT 1',
+      args: [id],
+    });
+    return res.rows.length > 0;
+  } catch (err) {
+    if (isMissingTableError(err)) return false;
+    throw err;
+  }
 }
 
 export async function getJournalImageUrls(id: string): Promise<string[]> {
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='journal_entries'",
-  );
-  if (tableCheck.rows.length === 0) return [];
-  const res = await db.execute({
-    sql: 'SELECT image, gallery_json FROM journal_entries WHERE id = ? LIMIT 1',
-    args: [id],
-  });
-  if (res.rows.length === 0) return [];
-  const urls = new Set<string>();
-  const cover = normalizeAssetUrl(res.rows[0].image);
-  if (cover) urls.add(cover);
-  for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
-    urls.add(item);
+  try {
+    const res = await db.execute({
+      sql: 'SELECT image, gallery_json FROM journal_entries WHERE id = ? LIMIT 1',
+      args: [id],
+    });
+    if (res.rows.length === 0) return [];
+    const urls = new Set<string>();
+    const cover = normalizeAssetUrl(res.rows[0].image);
+    if (cover) urls.add(cover);
+    for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
+      urls.add(item);
+    }
+    return Array.from(urls);
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
   }
-  return Array.from(urls);
 }
 
 export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
@@ -2072,27 +2322,26 @@ export async function insertEnquiry(data: {
 export async function listEnquiries(): Promise<EnquiryItem[]> {
   if (!isPersistenceEnabled()) return [];
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='enquiries'",
-  );
-  if (tableCheck.rows.length === 0) {
-    return [];
+  try {
+    const res = await db.execute(
+      'SELECT * FROM enquiries ORDER BY created_at DESC',
+    );
+    return res.rows.map((r) => ({
+      id: asStr(r.id),
+      name: asStr(r.name),
+      email: asStr(r.email),
+      organisation: asStr(r.organisation),
+      location: asStr(r.location),
+      subject: asStr(r.subject),
+      scope: asStr(r.scope),
+      message: asStr(r.message),
+      status: (asStr(r.status) || 'NEW') as EnquiryItem['status'],
+      createdAt: asStr(r.created_at),
+    }));
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
   }
-  const res = await db.execute(
-    'SELECT * FROM enquiries ORDER BY created_at DESC',
-  );
-  return res.rows.map((r) => ({
-    id: asStr(r.id),
-    name: asStr(r.name),
-    email: asStr(r.email),
-    organisation: asStr(r.organisation),
-    location: asStr(r.location),
-    subject: asStr(r.subject),
-    scope: asStr(r.scope),
-    message: asStr(r.message),
-    status: (asStr(r.status) || 'NEW') as EnquiryItem['status'],
-    createdAt: asStr(r.created_at),
-  }));
 }
 
 export async function updateEnquiryStatus(
@@ -2121,18 +2370,17 @@ export async function removeEnquiry(id: string): Promise<boolean> {
 export async function getAdminCredentialHash(): Promise<string | null> {
   if (!isPersistenceEnabled()) return null;
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='admin_credentials'",
-  );
-  if (tableCheck.rows.length === 0) {
-    return null;
+  try {
+    const res = await db.execute(
+      'SELECT password_hash FROM admin_credentials WHERE id = 1',
+    );
+    if (res.rows.length === 0) return null;
+    const hash = asStr(res.rows[0].password_hash);
+    return hash || null;
+  } catch (err) {
+    if (isMissingTableError(err)) return null;
+    throw err;
   }
-  const res = await db.execute(
-    'SELECT password_hash FROM admin_credentials WHERE id = 1',
-  );
-  if (res.rows.length === 0) return null;
-  const hash = asStr(res.rows[0].password_hash);
-  return hash || null;
 }
 
 export async function claimInitialAdminHash(hash: string): Promise<boolean> {
@@ -2154,19 +2402,20 @@ export async function getDbLoginAttempt(
 ): Promise<{ attempts: number; resetAt: number } | null> {
   if (!isPersistenceEnabled()) return null;
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='login_attempts'",
-  );
-  if (tableCheck.rows.length === 0) return null;
-  const res = await db.execute({
-    sql: 'SELECT attempts, reset_at FROM login_attempts WHERE ip_hash = ?',
-    args: [ipHash],
-  });
-  if (res.rows.length === 0) return null;
-  return {
-    attempts: Number(res.rows[0].attempts ?? 0),
-    resetAt: Number(res.rows[0].reset_at ?? 0),
-  };
+  try {
+    const res = await db.execute({
+      sql: 'SELECT attempts, reset_at FROM login_attempts WHERE ip_hash = ?',
+      args: [ipHash],
+    });
+    if (res.rows.length === 0) return null;
+    return {
+      attempts: Number(res.rows[0].attempts ?? 0),
+      resetAt: Number(res.rows[0].reset_at ?? 0),
+    };
+  } catch (err) {
+    if (isMissingTableError(err)) return null;
+    throw err;
+  }
 }
 
 export async function saveDbLoginAttempt(
@@ -2188,12 +2437,13 @@ export async function saveDbLoginAttempt(
 export async function clearDbLoginAttempt(ipHash: string): Promise<void> {
   if (!isPersistenceEnabled()) return;
   const db = await ensureDbClient();
-  const tableCheck = await db.execute(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='login_attempts'",
-  );
-  if (tableCheck.rows.length === 0) return;
-  await db.execute({
-    sql: 'DELETE FROM login_attempts WHERE ip_hash = ?',
-    args: [ipHash],
-  });
+  try {
+    await db.execute({
+      sql: 'DELETE FROM login_attempts WHERE ip_hash = ?',
+      args: [ipHash],
+    });
+  } catch (err) {
+    if (isMissingTableError(err)) return;
+    throw err;
+  }
 }

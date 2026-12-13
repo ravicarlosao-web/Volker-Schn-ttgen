@@ -438,6 +438,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     siteContent: liveSiteContent,
     loading: portfolioLoading,
     loadedOnce: portfolioLoadedOnce,
+    error: portfolioError,
+    dataMeta,
     refreshPortfolio,
   } = usePortfolioData();
 
@@ -2288,6 +2290,36 @@ export function AdminPage({ onExit }: AdminPageProps) {
         )}
 
         <main className="max-w-[1260px] mx-auto px-5 sm:px-8 lg:px-12 py-10">
+        {(portfolioError || (portfolioLoadedOnce && dataMeta.tablesPresent === 0)) && (
+          <div
+            role="alert"
+            className={`mb-8 border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ${
+              portfolioError
+                ? 'border-red-500 bg-red-50 text-red-900'
+                : 'border-amber-600 bg-amber-50 text-amber-950'
+            }`}
+          >
+            <div className="space-y-1 max-w-[780px]">
+              <span className="block font-mono text-[10px] tracking-[0.14em] uppercase">
+                {portfolioError
+                  ? 'DATABASE CONNECTION ERROR'
+                  : `TURSO CONNECTED (${dataMeta.tablesPresent}/5 TABLES FOUND)`}
+              </span>
+              <p className="text-[13px] leading-[1.5]">
+                {portfolioError
+                  ? portfolioError
+                  : 'Connected Turso database currently has 0 portfolio tables. Saving any section below will create the schema, or verify TURSO_DATABASE_URL if your existing records live in a different Turso database.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshPortfolio()}
+              className="border border-current px-3.5 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:opacity-75 cursor-pointer"
+            >
+              RETRY / REFRESH
+            </button>
+          </div>
+        )}
         {/* ================= TAB 1: ENQUIRIES ================= */}
         {activeTab === 'enquiries' && (
           <section className="space-y-6">

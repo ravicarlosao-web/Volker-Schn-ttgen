@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import { pickLocalizedText } from '../data/siteContent';
@@ -14,7 +15,19 @@ const FADE_DURATION_S = 1.6;
 
 export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
   const { language } = useLanguage();
-  const { heroImage, heroImages, siteContent } = usePortfolioData();
+  const {
+    heroImage,
+    heroImages,
+    siteContent,
+    categories,
+    projects,
+    journalEntries,
+    loading,
+    loadedOnce,
+    error,
+    dataMeta,
+    refreshPortfolio,
+  } = usePortfolioData();
   const { scrollY } = useScroll();
 
   const slides = useMemo(() => {
@@ -58,6 +71,110 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
   const headerY = useTransform(scrollY, [0, 700], [0, -24]);
   const headerOpacity = useTransform(scrollY, [0, 650], [1, 0.3]);
   const shadeOpacity = useTransform(scrollY, [0, 700], [0, 0.4]);
+
+  const hasHeroVisual = slides.length > 0 || Boolean(wordmarkText);
+  const showEmptyOrErrorPanel = !hasHeroVisual;
+
+  const emptyStateCopy = useMemo(() => {
+    if (error) {
+      return {
+        eyebrow:
+          language === 'pt'
+            ? 'ERRO DE CONEXÃO COM A BASE DE DADOS'
+            : language === 'de'
+              ? 'DATENBANK-VERBINDUNGSFEHLER'
+              : 'DATABASE CONNECTION ERROR',
+        title:
+          language === 'pt'
+            ? 'Não foi possível carregar os dados do Turso.'
+            : language === 'de'
+              ? 'Daten konnten nicht aus der Turso-Datenbank geladen werden.'
+              : 'Unable to load archive records from Turso.',
+        description: error,
+        cta:
+          language === 'pt'
+            ? 'TENTAR NOVAMENTE'
+            : language === 'de'
+              ? 'ERNEUT VERSUCHEN'
+              : 'RETRY CONNECTION',
+      };
+    }
+
+    if (!loadedOnce || loading) {
+      return {
+        eyebrow:
+          language === 'pt'
+            ? 'ARQUIVO EM SINCRONIZAÇÃO'
+            : language === 'de'
+              ? 'ARCHIV WIRD GELADEN'
+              : 'LOADING STUDIO ARCHIVE',
+        title:
+          language === 'pt'
+            ? 'A conectar à base de dados Turso...'
+            : language === 'de'
+              ? 'Verbindung zur Turso-Datenbank wird hergestellt...'
+              : 'Connecting to Turso database...',
+        description: '',
+        cta: '',
+      };
+    }
+
+    if (dataMeta.tablesPresent === 0) {
+      return {
+        eyebrow:
+          language === 'pt'
+            ? 'TURSO CONECTADO · 0 TABELAS ENCONTRADAS'
+            : language === 'de'
+              ? 'TURSO VERBUNDEN · 0 TABELLEN GEFUNDEN'
+              : 'TURSO CONNECTED · 0 TABLES FOUND',
+        title:
+          language === 'pt'
+            ? 'A base de dados ligada está vazia.'
+            : language === 'de'
+              ? 'Die verbundene Datenbank ist derzeit leer.'
+              : 'Connected database contains no portfolio tables yet.',
+        description:
+          language === 'pt'
+            ? 'O servidor ligou ao Turso, mas não existem tabelas nem registos nesta instância. Confirme se TURSO_DATABASE_URL na Vercel aponta para o banco correto ou publique conteúdos pelo painel Admin.'
+            : language === 'de'
+              ? 'Der Server ist mit Turso verbunden, jedoch wurden in dieser Instanz keine Tabellen gefunden. Prüfen Sie TURSO_DATABASE_URL in Vercel oder veröffentlichen Sie Inhalte im Admin-Bereich.'
+              : 'The server connected to Turso, but 0 portfolio tables exist in this database instance. Verify TURSO_DATABASE_URL in Vercel or publish content via the Studio Admin console.',
+        cta:
+          language === 'pt'
+            ? 'VERIFICAR NOVAMENTE'
+            : language === 'de'
+              ? 'ERNEUT PRÜFEN'
+              : 'RELOAD ARCHIVE',
+      };
+    }
+
+    return {
+      eyebrow:
+        language === 'pt'
+          ? 'TURSO CONECTADO · SEM CONTEÚDO HERO'
+          : language === 'de'
+            ? 'TURSO VERBUNDEN · KEINE HERO-INHALTE'
+            : 'TURSO CONNECTED · AWAITING HERO MEDIA',
+      title:
+        language === 'pt'
+          ? 'Nenhum slide ou título publicado na secção Hero.'
+          : language === 'de'
+            ? 'Noch keine Hero-Bilder oder Titel veröffentlicht.'
+            : 'No Hero slides or studio title published yet.',
+      description:
+        language === 'pt'
+          ? 'Adicione imagens do Cloudinary e textos institucionais no painel Admin para preencher a abertura do site.'
+          : language === 'de'
+            ? 'Fügen Sie Cloudinary-Bilder und Texte im Admin-Bereich hinzu, um die Startansicht zu füllen.'
+            : 'Add Cloudinary hero images and studio texts in the Admin console to populate the opening stage.',
+      cta:
+        language === 'pt'
+          ? 'ATUALIZAR'
+          : language === 'de'
+            ? 'AKTUALISIEREN'
+            : 'REFRESH',
+    };
+  }, [error, loadedOnce, loading, dataMeta.tablesPresent, language]);
 
   return (
     <section
@@ -114,30 +231,78 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
 
       <motion.div
         style={{ y: headerY, opacity: headerOpacity }}
-        className="relative z-10 max-w-[1320px] mx-auto will-change-transform"
+        className="relative z-10 max-w-[1320px] mx-auto h-full flex flex-col justify-between will-change-transform"
       >
-        {/* Top Eyebrow Bar */}
-        {(roleText || originText) && (
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-8 lg:pb-10">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white">
-              {roleText}
-            </span>
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white/80">
-              {originText}
-            </span>
-          </div>
-        )}
+        <div>
+          {/* Top Eyebrow Bar */}
+          {(roleText || originText) && (
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-8 lg:pb-10">
+              <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white">
+                {roleText}
+              </span>
+              <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white/80">
+                {originText}
+              </span>
+            </div>
+          )}
 
-        {/* Full-Width Display Wordmark (Hollow / Outline Only) */}
-        {wordmarkText && (
-          <h1
-            data-hero-wordmark
-            className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.5rem,5.6vw,5.25rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
-              hideWordmark ? 'opacity-0' : 'opacity-100'
-            }`}
+          {/* Full-Width Display Wordmark (Hollow / Outline Only) */}
+          {wordmarkText && (
+            <h1
+              data-hero-wordmark
+              className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.5rem,5.6vw,5.25rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
+                hideWordmark ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
+              {wordmarkText}
+            </h1>
+          )}
+        </div>
+
+        {/* Observable Diagnostic State when Hero has no image/wordmark or DB failed */}
+        {showEmptyOrErrorPanel && (
+          <div
+            role={error ? 'alert' : 'status'}
+            className="my-auto max-w-[680px] border border-white/25 bg-black/85 p-6 sm:p-8 space-y-4"
           >
-            {wordmarkText}
-          </h1>
+            <span className="block font-mono text-[10px] tracking-[0.16em] uppercase text-[#A3A3A3]">
+              {emptyStateCopy.eyebrow}
+            </span>
+            <h1 className="text-[22px] sm:text-[28px] leading-[1.18] font-normal tracking-[-0.02em] text-white">
+              {emptyStateCopy.title}
+            </h1>
+            {emptyStateCopy.description && (
+              <p className="text-[13px] sm:text-[14px] leading-[1.6] text-white/75">
+                {emptyStateCopy.description}
+              </p>
+            )}
+            {loadedOnce && (
+              <div className="pt-2 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/15 font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3]">
+                <span>SOURCE: {dataMeta.source.toUpperCase()}</span>
+                <span>TABLES: {dataMeta.tablesPresent}/5</span>
+                <span>CATEGORIES: {categories.length}</span>
+                <span>WORKS: {projects.length}</span>
+                <span>JOURNAL: {journalEntries.length}</span>
+              </div>
+            )}
+            {emptyStateCopy.cta && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void refreshPortfolio()}
+                  className="inline-flex items-center gap-2 border border-white/40 px-4 py-2.5 font-mono text-[10px] tracking-[0.14em] uppercase text-white hover:bg-white hover:text-black transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span>{emptyStateCopy.cta}</span>
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </motion.div>
     </section>

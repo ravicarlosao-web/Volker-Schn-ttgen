@@ -30,6 +30,7 @@ import {
   DatabaseNotConfiguredError,
   getAdminCredentialHash,
   getCategoryImageUrls,
+  getDatabaseHealthDiagnostics,
   getJournalImageUrls,
   getProjectImageUrls,
   getPublicPortfolio,
@@ -43,7 +44,6 @@ import {
   isTursoCloudConfigured,
   journalEntryExists,
   listEnquiries,
-  pingDatabase,
   projectExists,
   promoteSurvivingDatabaseRecords,
   purgeStaticCodeAndSync,
@@ -52,6 +52,7 @@ import {
   removeJournalEntry,
   removeProject,
   replaceAssetUrlsInDatabase,
+  sanitizeDbErrorMessage,
   saveCategory,
   saveJournalEntry,
   saveProject,
@@ -158,16 +159,25 @@ function handleRouteError(
   fallbackMessage: string,
 ): void {
   if (err instanceof DatabaseNotConfiguredError) {
-    res.status(503).json({ error: 'Database not configured' });
+    res.status(503).json({
+      error: 'Turso database is not configured in server environment variables.',
+      code: 'DB_NOT_CONFIGURED',
+    });
     return;
   }
   console.error(`[api] ${fallbackMessage}`, err);
-  res.status(500).json({ error: fallbackMessage });
+  res.status(500).json({
+    error: fallbackMessage,
+    details: sanitizeDbErrorMessage(err),
+  });
 }
 
 function ensureDatabaseAvailable(res: Response): boolean {
   if (!isPersistenceEnabled()) {
-    res.status(503).json({ error: 'Database not configured' });
+    res.status(503).json({
+      error: 'Turso database is not configured in server environment variables.',
+      code: 'DB_NOT_CONFIGURED',
+    });
     return false;
   }
   return true;
@@ -177,37 +187,57 @@ function ensureDatabaseAvailable(res: Response): boolean {
 
 app.get('/api/health', async (_req, res) => {
   try {
-    const [authState, dbOk] = await Promise.all([
+    const [authState, dbDiag] = await Promise.all([
       getAdminAuthState(),
-      pingDatabase(),
+      getDatabaseHealthDiagnostics(),
     ]);
     res.json({
-      ok: true,
+      ok: dbDiag.dbStatus === 'ok',
       version: APP_VERSION,
       environment:
         cleanEnvValue(process.env.VERCEL_ENV) ||
         cleanEnvValue(process.env.NODE_ENV) ||
         'development',
       turso: isTursoCloudConfigured() ? 'configured' : 'missing',
-      dbStatus: dbOk ? 'ok' : 'error',
+      dbStatus: dbDiag.dbStatus,
+      ...(dbDiag.dbError ? { dbError: dbDiag.dbError } : {}),
+      tablesPresent: dbDiag.tablesPresent,
+      schemaTables: dbDiag.schemaTables,
+      counts: dbDiag.counts,
       cloudinary: isCloudinaryConfigured() ? 'configured' : 'missing',
       adminAuth: authState.adminEnabled ? 'configured' : 'missing',
     });
   } catch (err) {
     console.error('[api/health] Health check failed:', err);
-    res.status(500).json({ ok: false, error: 'Health check failed.' });
+    res.status(500).json({
+      ok: false,
+      error: 'Health check failed.',
+      details: sanitizeDbErrorMessage(err),
+    });
   }
 });
 
 // --- Public API Routes ---
 
 app.get('/api/portfolio', async (_req, res) => {
+  if (!ensureDatabaseAvailable(res)) return;
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const data = await getPublicPortfolio();
     res.json(data);
   } catch (err) {
-    handleRouteError(res, err, 'Unable to load portfolio archive.');
+    console.error('[api/portfolio] Failed to load portfolio from database:', err);
+    if (err instanceof DatabaseNotConfiguredError) {
+      res.status(503).json({
+        error: 'Turso database is not configured in server environment variables.',
+        code: 'DB_NOT_CONFIGURED',
+      });
+      return;
+    }
+    res.status(503).json({
+      error: `Unable to load portfolio from database (${sanitizeDbErrorMessage(err)}).`,
+      code: 'DB_QUERY_FAILED',
+    });
   }
 });
 

@@ -20,6 +20,14 @@ export interface PortfolioDataMeta {
   dbConnected: boolean;
   tursoConfigured: boolean;
   tablesPresent: number;
+  schemaTables?: string[];
+  counts?: {
+    siteSettings: number;
+    heroImages: number;
+    categories: number;
+    projects: number;
+    journalEntries: number;
+  };
   fetchedAt: string;
 }
 
@@ -62,6 +70,14 @@ const INITIAL_PAYLOAD: PortfolioPayload = {
     dbConnected: false,
     tursoConfigured: false,
     tablesPresent: 0,
+    schemaTables: [],
+    counts: {
+      siteSettings: 0,
+      heroImages: 0,
+      categories: 0,
+      projects: 0,
+      journalEntries: 0,
+    },
     fetchedAt: '',
   },
 };
@@ -104,13 +120,17 @@ export function PortfolioDataProvider({
 
       try {
         for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), 12000);
           try {
             const res = await fetch(`/api/portfolio?_ts=${Date.now()}`, {
               cache: 'no-store',
+              signal: controller.signal,
               headers: {
                 'Cache-Control': 'no-cache',
               },
             });
+            window.clearTimeout(timeoutId);
             if (!res.ok) {
               const body = (await res.json().catch(() => ({}))) as { error?: string };
               lastError = body.error || `Unable to load database content (${res.status}).`;
@@ -181,6 +201,10 @@ export function PortfolioDataProvider({
                       dbConnected: Boolean(json.dataMeta.dbConnected),
                       tursoConfigured: Boolean(json.dataMeta.tursoConfigured),
                       tablesPresent: Number(json.dataMeta.tablesPresent ?? 0),
+                      schemaTables: Array.isArray(json.dataMeta.schemaTables)
+                        ? json.dataMeta.schemaTables
+                        : [],
+                      counts: json.dataMeta.counts,
                       fetchedAt: String(json.dataMeta.fetchedAt ?? new Date().toISOString()),
                     }
                   : {
@@ -188,6 +212,7 @@ export function PortfolioDataProvider({
                       dbConnected: true,
                       tursoConfigured: false,
                       tablesPresent: 0,
+                      schemaTables: [],
                       fetchedAt: new Date().toISOString(),
                     },
             };
@@ -195,8 +220,12 @@ export function PortfolioDataProvider({
             setData(nextPayload);
             setError(null);
             return nextPayload;
-          } catch {
-            lastError = 'Network error loading portfolio from database.';
+          } catch (fetchErr) {
+            window.clearTimeout(timeoutId);
+            lastError =
+              fetchErr instanceof Error && fetchErr.name === 'AbortError'
+                ? 'Timed out waiting for database response (/api/portfolio).'
+                : 'Network error loading portfolio from database.';
             if (attempt < maxAttempts) {
               await new Promise((r) => setTimeout(r, 350 * attempt));
               continue;
