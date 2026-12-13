@@ -590,7 +590,10 @@ function buildVerifyPayload(
 
 app.get('/api/admin/status', requireAdmin, async (_req, res) => {
   try {
-    const inspection = await inspectDatabaseTables();
+    const [inspection, staticSeedSummary] = await Promise.all([
+      inspectDatabaseTables(),
+      getStaticSeedSummary(),
+    ]);
     const { portfolio } = inspection;
     const hasEnquiriesTable =
       inspection.tables.find((t) => t.name === 'enquiries')?.exists ?? false;
@@ -605,14 +608,7 @@ app.get('/api/admin/status', requireAdmin, async (_req, res) => {
       persistenceEnabled: isPersistenceEnabled(),
       cloudinaryConfigured: isCloudinaryConfigured(),
       staticCodePurged: portfolio.staticCodePurged,
-      staticSeedSummary: {
-        staticCodePurged: true,
-        categoriesStaticCount: 0,
-        projectsStaticCount: 0,
-        journalStaticCount: 0,
-        siteSettingsStaticCount: 0,
-        totalStaticRecords: 0,
-      },
+      staticSeedSummary,
       sync: computeCloudSyncStats(portfolio),
       counts: {
         siteImages: siteImagesCount,
@@ -659,11 +655,12 @@ app.post('/api/admin/sync-database', requireAdmin, async (_req, res) => {
   if (!ensureDatabaseAvailable(res)) return;
   try {
     const result = await synchronizeDatabaseContent();
-    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
-      getPublicPortfolio(),
+    const [inspection, staticSeedSummary, enquiries] = await Promise.all([
+      inspectDatabaseTables(),
       getStaticSeedSummary(),
       listEnquiries(),
     ]);
+    const { portfolio } = inspection;
     const siteImagesCount =
       portfolio.heroImages.filter(Boolean).length +
       (portfolio.practiceImage ? 1 : 0);
@@ -686,6 +683,7 @@ app.post('/api/admin/sync-database', requireAdmin, async (_req, res) => {
       restoredCount,
       staticSeedSummary,
       sync: computeCloudSyncStats(portfolio),
+      verification: buildVerifyPayload(inspection),
       counts: {
         siteImages: siteImagesCount,
         categories: portfolio.categories.length,
@@ -701,16 +699,19 @@ app.post('/api/admin/sync-database', requireAdmin, async (_req, res) => {
   }
 });
 
-// Explicit Danger Zone action: purge untouched static seed records from DB
+// Explicit cleanup action: purge untouched demonstrative seed records from DB while preserving live/Cloudinary data
 app.post('/api/admin/purge-static', requireAdmin, async (_req, res) => {
   if (!ensureDatabaseAvailable(res)) return;
   try {
-    const result = await purgeStaticCodeAndSync();
-    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
-      getPublicPortfolio(),
+    const result = await purgeStaticCodeAndSync({
+      preserveSiteContentIfLiveData: true,
+    });
+    const [inspection, staticSeedSummary, enquiries] = await Promise.all([
+      inspectDatabaseTables(),
       getStaticSeedSummary(),
       listEnquiries(),
     ]);
+    const { portfolio } = inspection;
     const siteImagesCount =
       portfolio.heroImages.filter(Boolean).length +
       (portfolio.practiceImage ? 1 : 0);
@@ -734,6 +735,7 @@ app.post('/api/admin/purge-static', requireAdmin, async (_req, res) => {
       journalRemaining: result.remaining.journal,
       staticSeedSummary,
       sync: computeCloudSyncStats(portfolio),
+      verification: buildVerifyPayload(inspection),
       counts: {
         siteImages: siteImagesCount,
         categories: portfolio.categories.length,
@@ -834,11 +836,12 @@ app.post('/api/admin/purge-and-migrate', requireAdmin, async (req, res) => {
       await promoteSurvivingDatabaseRecords();
     }
 
-    const [portfolio, staticSeedSummary, enquiries] = await Promise.all([
-      getPublicPortfolio(),
+    const [inspection, staticSeedSummary, enquiries] = await Promise.all([
+      inspectDatabaseTables(),
       getStaticSeedSummary(),
       listEnquiries(),
     ]);
+    const { portfolio } = inspection;
     const siteImagesCount =
       portfolio.heroImages.filter(Boolean).length +
       (portfolio.practiceImage ? 1 : 0);
@@ -863,6 +866,7 @@ app.post('/api/admin/purge-and-migrate', requireAdmin, async (req, res) => {
       journalRemaining: portfolio.journalEntries.length,
       staticSeedSummary,
       sync: computeCloudSyncStats(portfolio),
+      verification: buildVerifyPayload(inspection),
       counts: {
         siteImages: siteImagesCount,
         categories: portfolio.categories.length,
@@ -971,8 +975,13 @@ app.post('/api/admin/migrate/commit', requireAdmin, async (req, res) => {
     }
 
     const updated = await replaceAssetUrlsInDatabase(validatedMap);
-    const portfolio = await getPublicPortfolio();
-    const sync = computeCloudSyncStats(portfolio);
+    let portfolio = await getPublicPortfolio();
+    let sync = computeCloudSyncStats(portfolio);
+    if (sync.remainingLocalAssets === 0) {
+      await promoteSurvivingDatabaseRecords();
+      portfolio = await getPublicPortfolio();
+      sync = computeCloudSyncStats(portfolio);
+    }
 
     res.json({
       ok: true,

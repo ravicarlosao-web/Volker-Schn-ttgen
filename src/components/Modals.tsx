@@ -97,7 +97,7 @@ export function JournalArchiveModal({
   onSelectEntry,
 }: JournalArchiveModalProps) {
   const { language } = useLanguage();
-  const { journalEntries } = usePortfolioData();
+  const { journalEntries, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].modals;
   const tJournal = UI_TRANSLATIONS[language].journal;
 
@@ -152,7 +152,7 @@ export function JournalArchiveModal({
 
       <div className="divide-y divide-black/15">
         {filtered.map((entry) => {
-          const loc = getLocalizedJournalEntry(entry, language);
+          const loc = getLocalizedJournalEntry(entry, language, staticCodePurged);
           return (
             <button
               key={entry.id}

@@ -479,6 +479,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
     projects,
     journalEntries,
     siteContent: liveSiteContent,
+    staticCodePurged: liveStaticCodePurged,
+    dataMeta: liveDataMeta,
+    error: portfolioError,
     loading: portfolioLoading,
     loadedOnce: portfolioLoadedOnce,
     refreshPortfolio,
@@ -526,9 +529,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
     null,
   );
   const [syncingDatabase, setSyncingDatabase] = useState(false);
+  const [autoSyncingAll, setAutoSyncingAll] = useState(false);
+  const [autoSyncStepLabel, setAutoSyncStepLabel] = useState<string | null>(null);
+  const [purgingStatic, setPurgingStatic] = useState(false);
   const [lastDbSyncSummary, setLastDbSyncSummary] = useState<string | null>(
     null,
   );
+  const [lastPurgeSummary, setLastPurgeSummary] = useState<string | null>(null);
   const [verifyingDb, setVerifyingDb] = useState(false);
   const [verifyReport, setVerifyReport] =
     useState<DatabaseVerificationReport | null>(null);
@@ -1788,6 +1795,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
       throw new Error(`Unable to load built-in asset (${assetRes.status})`);
     }
     const blob = await assetRes.blob();
+    if (blob.type && !blob.type.startsWith('image/')) {
+      throw new Error(`Asset is not an image (${blob.type}): ${assetUrl}`);
+    }
     if (!blob.size || blob.size > 10 * 1024 * 1024) {
       throw new Error('Asset size exceeds upload ceiling.');
     }
@@ -2059,8 +2069,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
-  const handleSyncDatabase = async () => {
-    if (!adminStorage.persistenceEnabled || syncingDatabase) return;
+  const handleSyncDatabase = async (): Promise<boolean> => {
+    if (!adminStorage.persistenceEnabled || syncingDatabase) return false;
     setSyncingDatabase(true);
     try {
       const res = await adminFetch('/api/admin/sync-database', {
@@ -2089,13 +2099,14 @@ export function AdminPage({ onExit }: AdminPageProps) {
         };
         staticSeedSummary?: StaticSeedSummary;
         sync?: AdminSyncStats;
+        verification?: DatabaseVerificationReport;
         counts?: AdminStorageCounts;
         error?: string;
       };
 
       if (!res.ok || !body.ok) {
         notify('err', body.error || 'Unable to synchronize database.');
-        return;
+        return false;
       }
 
       setEditingCategoryId(null);
@@ -2104,6 +2115,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
       resetCategoryForm();
       resetWorkForm();
       resetJournalForm();
+
+      if (body.verification) {
+        setVerifyReport(body.verification);
+      }
 
       setAdminStorage((prev) => ({
         ...prev,
@@ -2135,13 +2150,101 @@ export function AdminPage({ onExit }: AdminPageProps) {
             : `Tabelas inicializadas e sincronizadas (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`;
 
       setLastDbSyncSummary(summary);
-      await refreshPortfolio();
-      await fetchAdminStatusAndEnquiries();
+      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
       notify('ok', 'Banco de dados verificado e sincronizado.');
+      return true;
     } catch {
       notify('err', 'Network error synchronizing with database.');
+      return false;
     } finally {
       setSyncingDatabase(false);
+    }
+  };
+
+  const handlePurgeStaticContent = async () => {
+    if (!adminStorage.persistenceEnabled || purgingStatic) return;
+    setPurgingStatic(true);
+    try {
+      const res = await adminFetch('/api/admin/purge-static', {
+        method: 'POST',
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        purgedCount?: number;
+        categoriesRemaining?: number;
+        projectsRemaining?: number;
+        journalRemaining?: number;
+        staticSeedSummary?: StaticSeedSummary;
+        sync?: AdminSyncStats;
+        verification?: DatabaseVerificationReport;
+        counts?: AdminStorageCounts;
+        error?: string;
+      };
+
+      if (!res.ok || !body.ok) {
+        notify('err', body.error || 'Não foi possível limpar os dados demonstrativos.');
+        return;
+      }
+
+      if (body.verification) {
+        setVerifyReport(body.verification);
+      }
+
+      setAdminStorage((prev) => ({
+        ...prev,
+        staticCodePurged: true,
+        staticSeedSummary: body.staticSeedSummary ?? prev.staticSeedSummary,
+        sync: body.sync ?? prev.sync,
+        counts: body.counts ?? prev.counts,
+      }));
+
+      const purged = body.purgedCount ?? 0;
+      const remCats = body.categoriesRemaining ?? body.counts?.categories ?? 0;
+      const remWorks = body.projectsRemaining ?? body.counts?.projects ?? 0;
+      const remJournal = body.journalRemaining ?? body.counts?.journal ?? 0;
+      setLastPurgeSummary(
+        `Limpeza concluída: ${purged} registo(s) demonstrativo(s) removido(s). Ativos no banco & frontend: ${remCats} categorias, ${remWorks} obras, ${remJournal} entradas no jornal.`,
+      );
+      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
+      notify('ok', 'Dados demonstrativos limpos; conteúdo do banco mantido no site público.');
+    } catch {
+      notify('err', 'Erro de rede ao limpar dados demonstrativos.');
+    } finally {
+      setPurgingStatic(false);
+    }
+  };
+
+  const handleAutoFullSync = async () => {
+    if (!adminStorage.persistenceEnabled || autoSyncingAll || migrating || syncingDatabase || wipingDb) {
+      return;
+    }
+    setAutoSyncingAll(true);
+    try {
+      setAutoSyncStepLabel('1/4 · A inicializar tabelas e puxar registos do Turso...');
+      const dbOk = await handleSyncDatabase();
+      if (!dbOk) return;
+
+      if (adminStorage.cloudinaryConfigured) {
+        setAutoSyncStepLabel('2/4 · A migrar e sincronizar imagens com o Cloudinary CDN...');
+        await handleMigrateToCloud();
+      }
+
+      setAutoSyncStepLabel('3/4 · A auditar tabelas no banco e integridade dos URLs...');
+      await handleVerifyDatabase({ silent: true });
+
+      setAutoSyncStepLabel('4/4 · A atualizar leitura real do frontend visitante...');
+      const livePayload = await refreshPortfolio();
+      await fetchAdminStatusAndEnquiries();
+
+      if (livePayload) {
+        notify(
+          'ok',
+          `Sincronização automática concluída (${livePayload.categories.length} categorias, ${livePayload.projects.length} obras, ${livePayload.journalEntries.length} jornal via ${livePayload.dataMeta.source.toUpperCase()}).`,
+        );
+      }
+    } finally {
+      setAutoSyncStepLabel(null);
+      setAutoSyncingAll(false);
     }
   };
 
@@ -5994,7 +6097,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
             <div className="pb-5 border-b border-black/20 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  VERIFICAÇÃO · LIMPEZA · BANCO DE DADOS &amp; CLOUDINARY
+                  AUTOMAÇÃO · VERIFICAÇÃO · LIMPEZA · BANCO DE DADOS &amp; CLOUDINARY
                 </span>
                 <h2 className="mt-1 text-[30px] font-normal tracking-[-0.02em]">
                   Database Sync &amp; Storage
@@ -6003,9 +6106,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="button"
-                disabled={verifyingDb || wipingDb}
+                disabled={verifyingDb || wipingDb || autoSyncingAll}
                 onClick={() => {
                   void handleVerifyDatabase();
+                  void refreshPortfolio();
                   void fetchAdminStatusAndEnquiries();
                 }}
                 className="inline-flex items-center gap-2 border border-black/25 px-3.5 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
@@ -6029,6 +6133,197 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </button>
               </div>
             )}
+
+            {/* AUTOMAÇÃO COMPLETA: 1-CLICK TURSO + CLOUDINARY + FRONTEND */}
+            <div className="border-2 border-black p-6 sm:p-8 bg-[#fafafa] space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                    SINCRONIZAÇÃO AUTOMÁTICA · TURSO + CLOUDINARY + VISITANTE
+                  </span>
+                  <h3 className="mt-1 text-[24px] sm:text-[26px] font-normal tracking-[-0.02em]">
+                    Sincronizar Tudo Automaticamente
+                  </h3>
+                  <p className="mt-2 max-w-[72ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Inicializa e repara todas as tabelas no banco relacional ({tursoCloud ? 'Turso Cloud' : 'SQLite'}),
+                    puxa e promove todos os registos e traduções EN / PT / DE, envia automaticamente todas as imagens
+                    para o Cloudinary CDN e verifica a leitura real no frontend público do visitante.
+                  </p>
+                </div>
+                <span className="px-3 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border bg-black text-white border-black shrink-0">
+                  AUTO SYNC
+                </span>
+              </div>
+
+              {autoSyncStepLabel && (
+                <div className="border border-black bg-white px-4 py-3 font-mono text-[11px] tracking-[0.08em] uppercase text-black flex items-center gap-3">
+                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.5} />
+                  <span>{autoSyncStepLabel}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={!persistenceEnabled || autoSyncingAll || migrating || syncingDatabase || wipingDb}
+                onClick={() => void handleAutoFullSync()}
+                className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${autoSyncingAll ? 'animate-spin' : ''}`}
+                  strokeWidth={1.5}
+                />
+                <span>
+                  {autoSyncingAll
+                    ? autoSyncStepLabel || 'A SINCRONIZAR TURSO, CLOUDINARY E FRONTEND...'
+                    : `SINCRONIZAÇÃO AUTOMÁTICA COMPLETA (${tursoCloud ? 'TURSO + ' : ''}CLOUDINARY + VISITANTE)`}
+                </span>
+              </button>
+            </div>
+
+            {/* AUDITORIA REAL DO FRONTEND VISITANTE */}
+            <div className="border border-black/25 p-6 sm:p-8 bg-white space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                    VERIFICAÇÃO DO VISITANTE · LEITURA REAL DE /API/PORTFOLIO
+                  </span>
+                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em]">
+                    O que o Site Público está a Puxar Agora
+                  </h3>
+                  <p className="mt-1.5 text-[13.5px] leading-[1.55] text-[#404040]">
+                    Dados exatos entregues pelo servidor aos visitantes após limpeza de conteúdo demonstrativo.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border ${
+                      liveDataMeta.source === 'turso'
+                        ? 'bg-black text-white border-black'
+                        : liveDataMeta.dbConnected
+                          ? 'bg-[#fafafa] text-black border-black/30'
+                          : 'bg-red-50 text-red-900 border-red-400'
+                    }`}
+                  >
+                    FONTE: {liveDataMeta.source.toUpperCase()}
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border ${
+                      liveStaticCodePurged
+                        ? 'bg-black text-white border-black'
+                        : 'bg-amber-50 text-amber-950 border-amber-500'
+                    }`}
+                  >
+                    {liveStaticCodePurged ? '100% BANCO DE DADOS' : 'SEED INICIAL'}
+                  </span>
+                </div>
+              </div>
+
+              {portfolioError && (
+                <div className="border border-red-400 bg-red-50 px-4 py-3 font-mono text-[11px] tracking-[0.06em] uppercase text-red-900">
+                  ERRO NO FRONTEND PÚBLICO: {portfolioError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
+                <div className="border border-black/15 bg-[#fafafa] p-3.5">
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    HERO SLIDES
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {liveHeroImages.length}
+                  </span>
+                  <span className="block font-mono text-[9px] text-[#595959] truncate">
+                    {liveHeroImages[0]?.startsWith('https://res.cloudinary.com/')
+                      ? 'Cloudinary CDN'
+                      : liveHeroImages[0]
+                        ? 'Path local / URL'
+                        : 'Vazio'}
+                  </span>
+                </div>
+
+                <div className="border border-black/15 bg-[#fafafa] p-3.5">
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    PRÁTICA / ATELIER
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {liveSiteContent.practiceDisciplines.length} disc.
+                  </span>
+                  <span className="block font-mono text-[9px] text-[#595959] truncate">
+                    {livePracticeImage?.startsWith('https://res.cloudinary.com/')
+                      ? 'Foto Cloudinary'
+                      : livePracticeImage
+                        ? 'Foto ativa'
+                        : 'Sem foto'}
+                  </span>
+                </div>
+
+                <div className="border border-black/15 bg-[#fafafa] p-3.5">
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    CATEGORIAS
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {categories.length}
+                  </span>
+                  <span className="block font-mono text-[9px] text-[#595959]">
+                    Portfolio Index
+                  </span>
+                </div>
+
+                <div className="border border-black/15 bg-[#fafafa] p-3.5">
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    OBRAS PUBLICADAS
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {projects.length}
+                  </span>
+                  <span className="block font-mono text-[9px] text-[#595959]">
+                    Com galerias &amp; EN/PT/DE
+                  </span>
+                </div>
+
+                <div className="border border-black/15 bg-[#fafafa] p-3.5">
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    EXPOSIÇÕES / JORNAL
+                  </span>
+                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
+                    {journalEntries.length}
+                  </span>
+                  <span className="block font-mono text-[9px] text-[#595959]">
+                    Arquivo editorial
+                  </span>
+                </div>
+
+                <div className="border border-black/15 bg-[#fafafa] p-3.5">
+                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
+                    BIOGRAFIA &amp; CONTACTO
+                  </span>
+                  <span className="mt-1 block font-mono text-[15px] text-black truncate">
+                    {liveSiteContent.heroWordmark?.trim() ? 'COMPLETO' : 'VAZIO'}
+                  </span>
+                  <span className="block font-mono text-[9px] text-[#595959] truncate">
+                    {liveSiteContent.contactEmail || 'Sem email'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-black/10">
+                <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#595959]">
+                  {liveDataMeta.fetchedAt
+                    ? `ÚLTIMA PUXADA DO SERVIDOR: ${new Date(liveDataMeta.fetchedAt).toLocaleTimeString()}`
+                    : 'AGUARDA LEITURA DO SERVIDOR'}
+                </span>
+                <button
+                  type="button"
+                  disabled={portfolioLoading}
+                  onClick={() => void refreshPortfolio()}
+                  className="inline-flex items-center gap-2 border border-black px-4 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${portfolioLoading ? 'animate-spin' : ''}`} strokeWidth={1.5} />
+                  <span>TESTAR PUXADA DO VISITANTE AGORA</span>
+                </button>
+              </div>
+            </div>
 
             {/* PASSO 01: VERIFICAÇÃO INICIAL DE TABELAS E STORAGE */}
             <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
@@ -6148,7 +6443,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="button"
-                disabled={verifyingDb || wipingDb}
+                disabled={verifyingDb || wipingDb || autoSyncingAll}
                 onClick={() => void handleVerifyDatabase()}
                 className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-white text-black py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
               >
@@ -6164,89 +6459,20 @@ export function AdminPage({ onExit }: AdminPageProps) {
               </button>
             </div>
 
-            {/* PASSO 02: ELIMINAR CONTEÚDO E TABELAS DO BANCO DE DADOS */}
-            <div className="border border-red-400 p-6 sm:p-8 bg-white space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-red-700">
-                    PASSO 02 · LIMPEZA INTEGRAL DO BANCO DE DADOS
-                  </span>
-                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em] text-black">
-                    2. Eliminar Todo o Conteúdo e Tabelas
-                  </h3>
-                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Apaga todos os registos e executa <span className="font-mono text-[12px]">DROP TABLE</span>{' '}
-                    nas tabelas de conteúdo (definições, categorias, obras, jornal e mensagens) para
-                    deixar o banco completamente limpo.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-red-400 text-red-800 bg-red-50 shrink-0">
-                  ZONA DE LIMPEZA
-                </span>
-              </div>
-
-              {!persistenceEnabled ? (
-                <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
-                  ESCRITA NO BANCO DESATIVADA: Configure Local SQLite ou Turso.
-                </div>
-              ) : confirmWipeOpen ? (
-                <div className="border border-red-500 bg-red-50 p-4 space-y-4">
-                  <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-red-900">
-                    CONFIRMAÇÃO NECESSÁRIA: Tem a certeza de que pretende eliminar todo o conteúdo e apagar todas as tabelas do banco de dados?
-                  </p>
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      disabled={wipingDb}
-                      onClick={() => void handleWipeDatabase()}
-                      className="inline-flex items-center justify-center gap-2 border border-red-700 bg-red-700 text-white py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-                      <span>
-                        {wipingDb
-                          ? 'A ELIMINAR CONTEÚDO E TABELAS...'
-                          : 'CONFIRMAR ELIMINAÇÃO TOTAL'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={wipingDb}
-                      onClick={() => setConfirmWipeOpen(false)}
-                      className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
-                    >
-                      <X className="w-4 h-4" strokeWidth={1.5} />
-                      <span>CANCELAR</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={wipingDb}
-                  onClick={() => setConfirmWipeOpen(true)}
-                  className="w-full inline-flex items-center justify-center gap-2.5 border border-red-600 bg-white text-red-700 py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-                  <span>ELIMINAR CONTEÚDO E TABELAS DO BANCO</span>
-                </button>
-              )}
-            </div>
-
-            {/* PASSO 03: INICIALIZAR TABELAS LIMPAS & SINCRONIZAR BANCO */}
+            {/* PASSO 02: INICIALIZAR TABELAS LIMPAS & SINCRONIZAR BANCO */}
             <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    PASSO 03 · MODO 100% BANCO DE DADOS RELACIONAL (SEM DADOS DEMONSTRATIVOS)
+                    PASSO 02 · RESTAURAR &amp; SINCRONIZAR BANCO DE DADOS RELACIONAL
                   </span>
                   <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
-                    3. Inicializar Tabelas &amp; Sincronizar Banco
+                    2. Inicializar Tabelas &amp; Puxar/Gravar no Banco
                   </h3>
                   <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Todos os dados demonstrativos foram removidos do código. O site lê
-                    exclusivamente os registos guardados no banco relacional ({tursoCloud ? 'Turso' : 'SQLite'}) e
-                    as imagens do Cloudinary. Utilize este botão para criar tabelas limpas em falta
-                    ou validar registos existentes.
+                    Inicializa tabelas em falta no banco relacional ({tursoCloud ? 'Turso' : 'SQLite'}),
+                    restaura o portfólio completo do estúdio quando alguma tabela está vazia e
+                    promove todos os registos e traduções EN / PT / DE como dados geridos pelo banco.
                   </p>
                 </div>
                 <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border bg-black text-white border-black shrink-0">
@@ -6267,7 +6493,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
               ) : (
                 <button
                   type="button"
-                  disabled={syncingDatabase || wipingDb}
+                  disabled={syncingDatabase || wipingDb || autoSyncingAll}
                   onClick={() => void handleSyncDatabase()}
                   className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
                 >
@@ -6335,7 +6561,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    CLOUDINARY MEDIA MIGRATION
+                    PASSO 03 · CLOUDINARY MEDIA MIGRATION
                   </span>
                   <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em]">
                     {syncStats.fullySynchronized
@@ -6423,7 +6649,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
               <div className="pt-2">
                 <button
                   type="button"
-                  disabled={!canMigrate}
+                  disabled={!canMigrate || autoSyncingAll}
                   onClick={() => void handleMigrateToCloud()}
                   className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:bg-black/15 disabled:border-black/20 disabled:text-black/45 disabled:cursor-not-allowed"
                 >
@@ -6438,6 +6664,116 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   </span>
                 </button>
               </div>
+            </div>
+
+            {/* PASSO 04: LIMPEZA DE DADOS DEMOSTRATIVOS (SEGURA) */}
+            <div className="border border-black/30 p-6 sm:p-8 bg-white space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                    PASSO 04 · LIMPEZA SEGURA DE SEEDS DEMOSTRATIVOS
+                  </span>
+                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em] text-black">
+                    4. Limpar Dados Demonstrativos (Manter Banco &amp; Cloudinary)
+                  </h3>
+                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Remove apenas registos demonstrativos não migrados para o Cloudinary, preservando
+                    integralmente os textos institucionais, categorias, obras e imagens já gravadas no{' '}
+                    {tursoCloud ? 'Turso' : 'banco'} e no Cloudinary.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-black/30 bg-[#fafafa] text-black shrink-0">
+                  PRESERVA CLOUDINARY &amp; DB
+                </span>
+              </div>
+
+              {lastPurgeSummary && (
+                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
+                  {lastPurgeSummary}
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={!persistenceEnabled || purgingStatic || wipingDb || autoSyncingAll}
+                onClick={() => void handlePurgeStaticContent()}
+                className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-white text-black py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                <span>
+                  {purgingStatic
+                    ? 'A LIMPAR DADOS DEMOSTRATIVOS...'
+                    : 'LIMPAR DADOS DEMOSTRATIVOS (MANTER BANCO & CLOUDINARY)'}
+                </span>
+              </button>
+            </div>
+
+            {/* ZONA DESTRUTIVA: ELIMINAR TODO O CONTEÚDO E TABELAS DO BANCO DE DADOS */}
+            <div className="border border-red-400 p-6 sm:p-8 bg-white space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-red-700">
+                    ZONA DESTRUTIVA · RESET INTEGRAL DO BANCO DE DADOS
+                  </span>
+                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em] text-black">
+                    5. Eliminar Todo o Conteúdo e Tabelas (DROP TABLE)
+                  </h3>
+                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
+                    Apaga todos os registos e executa <span className="font-mono text-[12px]">DROP TABLE</span>{' '}
+                    nas tabelas de conteúdo para testar ou reiniciar o banco do zero. Use o botão de
+                    Sincronização Automática acima depois para repovoar.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-red-400 text-red-800 bg-red-50 shrink-0">
+                  WIPE TOTAL
+                </span>
+              </div>
+
+              {!persistenceEnabled ? (
+                <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
+                  ESCRITA NO BANCO DESATIVADA: Configure Local SQLite ou Turso.
+                </div>
+              ) : confirmWipeOpen ? (
+                <div className="border border-red-500 bg-red-50 p-4 space-y-4">
+                  <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-red-900">
+                    CONFIRMAÇÃO NECESSÁRIA: Tem a certeza de que pretende eliminar todo o conteúdo e apagar todas as tabelas do banco de dados?
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      disabled={wipingDb}
+                      onClick={() => void handleWipeDatabase()}
+                      className="inline-flex items-center justify-center gap-2 border border-red-700 bg-red-700 text-white py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                      <span>
+                        {wipingDb
+                          ? 'A ELIMINAR CONTEÚDO E TABELAS...'
+                          : 'CONFIRMAR ELIMINAÇÃO TOTAL'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={wipingDb}
+                      onClick={() => setConfirmWipeOpen(false)}
+                      className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" strokeWidth={1.5} />
+                      <span>CANCELAR</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={wipingDb || autoSyncingAll}
+                  onClick={() => setConfirmWipeOpen(true)}
+                  className="w-full inline-flex items-center justify-center gap-2.5 border border-red-600 bg-white text-red-700 py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                  <span>ELIMINAR CONTEÚDO E TABELAS DO BANCO</span>
+                </button>
+              )}
             </div>
           </section>
         )}

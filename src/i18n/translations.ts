@@ -1098,7 +1098,7 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
 export function getLocalizedCategory(
   category: PortfolioCategoryItem,
   language: Language,
-  _staticCodePurged = true,
+  staticCodePurged = false,
 ): PortfolioCategoryItem {
   if (language === 'en') return category;
 
@@ -1107,18 +1107,27 @@ export function getLocalizedCategory(
       ? category.translations?.[language]
       : undefined;
 
-  if (!dbLoc) return category;
+  const uiLoc = !staticCodePurged
+    ? UI_TRANSLATIONS[language].portfolio.categories[category.id]
+    : undefined;
 
-  const pickField = (dbVal: string | undefined, liveVal: string): string => {
+  if (!dbLoc && !uiLoc) return category;
+
+  const pickField = (
+    dbVal: string | undefined,
+    uiVal: string | undefined,
+    liveVal: string,
+  ): string => {
     if (dbVal && dbVal.trim()) return dbVal.trim();
+    if (uiVal && uiVal.trim()) return uiVal.trim();
     return liveVal;
   };
 
   return {
     ...category,
-    title: pickField(dbLoc.title, category.title),
-    categoryLine: pickField(dbLoc.categoryLine, category.categoryLine),
-    metaLine: pickField(dbLoc.metaLine, category.metaLine),
+    title: pickField(dbLoc?.title, uiLoc?.title, category.title),
+    categoryLine: pickField(dbLoc?.categoryLine, uiLoc?.categoryLine, category.categoryLine),
+    metaLine: pickField(dbLoc?.metaLine, uiLoc?.metaLine, category.metaLine),
   };
 }
 
@@ -1127,7 +1136,7 @@ export function getCategoryFilterLabel(
   language: Language,
   fallbackTitle?: string,
   category?: PortfolioCategoryItem,
-  _staticCodePurged = true,
+  staticCodePurged = false,
 ): string {
   if (categoryId === 'ALL') {
     return UI_TRANSLATIONS[language].portfolio.filters.ALL;
@@ -1138,6 +1147,12 @@ export function getCategoryFilterLabel(
     if (dbTitle && dbTitle.trim()) {
       return dbTitle.trim().toUpperCase();
     }
+    if (!staticCodePurged) {
+      const uiFilter = UI_TRANSLATIONS[language].portfolio.filters[categoryId];
+      if (uiFilter) return uiFilter.toUpperCase();
+      const uiCatTitle = UI_TRANSLATIONS[language].portfolio.categories[categoryId]?.title;
+      if (uiCatTitle) return uiCatTitle.toUpperCase();
+    }
   }
 
   return (fallbackTitle || category?.title || categoryId).toUpperCase();
@@ -1146,7 +1161,7 @@ export function getCategoryFilterLabel(
 export function getLocalizedJournalEntry(
   entry: JournalEntry,
   language: Language,
-  _staticCodePurged = true,
+  staticCodePurged = false,
 ): JournalEntry {
   if (language === 'en') return entry;
 
@@ -1155,35 +1170,62 @@ export function getLocalizedJournalEntry(
       ? entry.translations?.[language]
       : undefined;
 
-  if (!dbLoc) return entry;
+  const uiLoc = !staticCodePurged
+    ? UI_TRANSLATIONS[language].journal.entries[entry.id]
+    : undefined;
 
-  const pickField = (dbVal: string | undefined, liveVal: string): string => {
+  if (!dbLoc && !uiLoc) return entry;
+
+  const pickField = (
+    dbVal: string | undefined,
+    uiVal: string | undefined,
+    liveVal: string,
+  ): string => {
     if (dbVal && dbVal.trim()) return dbVal.trim();
+    if (uiVal && uiVal.trim()) return uiVal.trim();
     return liveVal;
   };
 
   const localizedIntro =
-    dbLoc.introParagraphs && dbLoc.introParagraphs.length > 0
+    dbLoc?.introParagraphs && dbLoc.introParagraphs.length > 0
       ? dbLoc.introParagraphs
-      : entry.introParagraphs;
+      : uiLoc?.introParagraphs && uiLoc.introParagraphs.length > 0
+        ? uiLoc.introParagraphs
+        : entry.introParagraphs;
 
   const localizedDetails =
-    dbLoc.details && dbLoc.details.length > 0 ? dbLoc.details : entry.details;
+    dbLoc?.details && dbLoc.details.length > 0 ? dbLoc.details : entry.details;
 
   return {
     ...entry,
-    date: pickField(dbLoc.date, entry.date),
-    title: pickField(dbLoc.title, entry.title),
-    subtitle: pickField(dbLoc.subtitle, entry.subtitle),
-    creditLabel: pickField(dbLoc.creditLabel, entry.creditLabel),
-    creditValue: pickField(dbLoc.creditValue, entry.creditValue),
-    secondaryLabel: pickField(dbLoc.secondaryLabel, entry.secondaryLabel),
-    secondaryValue: pickField(dbLoc.secondaryValue, entry.secondaryValue),
+    date: pickField(dbLoc?.date, uiLoc?.date, entry.date),
+    title: pickField(dbLoc?.title, uiLoc?.title, entry.title),
+    subtitle: pickField(dbLoc?.subtitle, uiLoc?.subtitle, entry.subtitle),
+    creditLabel: pickField(dbLoc?.creditLabel, uiLoc?.creditLabel, entry.creditLabel),
+    creditValue: pickField(dbLoc?.creditValue, uiLoc?.creditValue, entry.creditValue),
+    secondaryLabel: pickField(
+      dbLoc?.secondaryLabel,
+      uiLoc?.secondaryLabel,
+      entry.secondaryLabel,
+    ),
+    secondaryValue: pickField(
+      dbLoc?.secondaryValue,
+      uiLoc?.secondaryValue,
+      entry.secondaryValue,
+    ),
     introParagraphs: localizedIntro,
-    largeHeading: pickField(dbLoc.largeHeading, entry.largeHeading),
-    largeHeadingText: pickField(dbLoc.largeHeadingText, entry.largeHeadingText),
-    subHeading: pickField(dbLoc.subHeading, entry.subHeading),
-    subHeadingText: pickField(dbLoc.subHeadingText, entry.subHeadingText),
+    largeHeading: pickField(dbLoc?.largeHeading, uiLoc?.largeHeading, entry.largeHeading),
+    largeHeadingText: pickField(
+      dbLoc?.largeHeadingText,
+      uiLoc?.largeHeadingText,
+      entry.largeHeadingText,
+    ),
+    subHeading: pickField(dbLoc?.subHeading, uiLoc?.subHeading, entry.subHeading),
+    subHeadingText: pickField(
+      dbLoc?.subHeadingText,
+      uiLoc?.subHeadingText,
+      entry.subHeadingText,
+    ),
     details: localizedDetails,
   };
 }

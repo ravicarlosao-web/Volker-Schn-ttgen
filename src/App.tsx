@@ -31,7 +31,7 @@ import {
 } from './data/formtectureData';
 
 export default function App() {
-  const { projects, journalEntries } = usePortfolioData();
+  const { projects, journalEntries, refreshPortfolio } = usePortfolioData();
   const [activeFloor, setActiveFloor] = useState<FloorItem['id']>('index');
   const [catalogueCategory, setCatalogueCategory] =
     useState<PortfolioCategoryId | null>(null);
@@ -133,8 +133,9 @@ export default function App() {
     if (isAdminPathname(window.location.pathname)) {
       window.history.pushState({}, '', '/');
     }
+    void refreshPortfolio();
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, []);
+  }, [refreshPortfolio]);
 
   const handleIntroComplete = useCallback(() => {
     setShowIntro(false);

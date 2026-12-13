@@ -87,7 +87,7 @@ export function createSignedCloudinaryUpload(options?: {
     const paramsToSign = {
       allowed_formats: CLOUDINARY_ALLOWED_FORMATS,
       folder,
-      overwrite: 'false',
+      overwrite: 'true',
       public_id: safeSlug,
       timestamp,
       unique_filename: 'false',
@@ -103,7 +103,7 @@ export function createSignedCloudinaryUpload(options?: {
       api_key: apiKey,
       cloud_name: cloudName,
       public_id: safeSlug,
-      overwrite: 'false',
+      overwrite: 'true',
       unique_filename: 'false',
     };
   }
@@ -184,7 +184,7 @@ export async function uploadBufferToCloudinary(
       {
         folder: `${CLOUDINARY_FOLDER}/migrated`,
         public_id: safeSlug || 'asset',
-        overwrite: false,
+        overwrite: true,
         unique_filename: false,
         resource_type: 'image',
       },

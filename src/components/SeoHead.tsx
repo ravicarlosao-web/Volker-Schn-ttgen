@@ -170,7 +170,8 @@ export function SeoHead({
   selectedEntry,
 }: SeoHeadProps) {
   const { language } = useLanguage();
-  const { heroImage, categories, projects, staticCodePurged } = usePortfolioData();
+  const { heroImage, categories, projects, siteContent, staticCodePurged } =
+    usePortfolioData();
 
   useEffect(() => {
     const origin = window.location.origin;
@@ -356,7 +357,7 @@ export function SeoHead({
               longitude: -9.3817,
             },
           },
-          email: 'mailto:mail@volker-schnuettgen.com',
+          email: `mailto:${siteContent.contactEmail.trim() || 'mail@volker-schnuettgen.com'}`,
           url: `${origin}/`,
           knowsAbout: [
             'Sculpture',
@@ -411,6 +412,8 @@ export function SeoHead({
     heroImage,
     categories,
     projects,
+    siteContent,
+    staticCodePurged,
   ]);
 
   return null;
