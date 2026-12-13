@@ -583,13 +583,13 @@ export function StudioSection() {
         {/* Section Header */}
         <div className="mt-8 pb-7 border-b-2 border-white flex flex-col md:flex-row md:items-end justify-between gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[42px] sm:text-[54px] lg:text-[62px] leading-[1.02] font-normal tracking-[-0.025em] text-white">
+            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-white">
               {t.title}
             </h2>
           </RevealLine>
           {subtitle && (
             <RevealLine delay={0.12}>
-              <p className="text-[14px] leading-[1.45] text-[#A3A3A3] max-w-[280px]">
+              <p className="text-[13px] leading-[1.45] text-[#A3A3A3] max-w-[280px]">
                 {subtitle}
               </p>
             </RevealLine>
@@ -599,7 +599,7 @@ export function StudioSection() {
         {/* Official Biography Statement */}
         {bioStatement && (
           <RevealBlock delay={0.08}>
-            <p className="mt-10 lg:mt-12 text-[22px] sm:text-[28px] lg:text-[34px] leading-[1.24] tracking-[-0.02em] font-normal text-white max-w-[880px] text-balance">
+            <p className="mt-10 lg:mt-12 text-[18px] sm:text-[23px] lg:text-[27px] leading-[1.28] tracking-[-0.018em] font-normal text-white max-w-[840px] text-balance">
               {bioStatement}
             </p>
           </RevealBlock>
@@ -607,15 +607,15 @@ export function StudioSection() {
 
         {/* 4-Column Factual Milestones with Numeric Count-Up */}
         {localizedStats.length > 0 && (
-          <div className="mt-14 grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
+          <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
             {localizedStats.map((stat, idx) => (
               <div key={`${stat.value}-${idx}`} className="border-t border-white/20 pt-4">
                 <div className="flex items-baseline">
-                  <span className="text-[38px] sm:text-[46px] leading-none font-normal tracking-[-0.025em] text-white tabular-nums">
+                  <span className="text-[32px] sm:text-[38px] leading-none font-normal tracking-[-0.025em] text-white tabular-nums">
                     <CountUpStat value={stat.value} delay={idx * 0.08} />
                   </span>
                   {stat.unit && (
-                    <span className="ml-1.5 text-[15px] font-normal uppercase text-white">
+                    <span className="ml-1.5 text-[13px] font-normal uppercase text-white">
                       {stat.unit}
                     </span>
                   )}

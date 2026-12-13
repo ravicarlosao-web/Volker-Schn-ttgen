@@ -45,12 +45,12 @@ export function JournalSection({
         {/* Section Header */}
         <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[42px] sm:text-[54px] lg:text-[62px] leading-[1.02] font-normal tracking-[-0.025em] text-black">
+            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
               {t.title}
             </h2>
           </RevealLine>
           <RevealLine delay={0.12}>
-            <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[295px]">
+            <p className="text-[13px] leading-[1.45] text-[#595959] max-w-[295px]">
               {t.subtitle}
             </p>
           </RevealLine>
@@ -96,7 +96,7 @@ export function JournalSection({
 
                 <div className="md:col-span-7">
                   <RevealLine delay={idx * 0.05 + 0.05}>
-                    <h3 className="text-[22px] sm:text-[26px] lg:text-[28px] leading-[1.2] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
+                    <h3 className="text-[18px] sm:text-[21px] lg:text-[23px] leading-[1.22] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
                       {loc.title}
                     </h3>
                   </RevealLine>

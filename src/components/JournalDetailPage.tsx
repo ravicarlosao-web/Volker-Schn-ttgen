@@ -46,7 +46,7 @@ export function JournalDetailPage({
 
         {/* Monumental Editorial Title */}
         <RevealLine delay={0.05}>
-          <h1 className="font-normal text-black tracking-[-0.03em] leading-[1.01] text-[clamp(2.4rem,6.2vw,5.25rem)] max-w-[1040px] text-balance">
+          <h1 className="font-normal text-black tracking-[-0.03em] leading-[1.03] text-[clamp(1.95rem,4.8vw,4rem)] max-w-[960px] text-balance">
             {loc.title}
           </h1>
         </RevealLine>
@@ -55,7 +55,7 @@ export function JournalDetailPage({
         <div className="mt-8 lg:mt-10 pb-10 border-b-2 border-black grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-start-7 lg:col-span-6">
             <RevealBlock delay={0.1}>
-              <p className="text-[20px] sm:text-[24px] lg:text-[26px] leading-[1.34] font-normal tracking-[-0.015em] text-black">
+              <p className="text-[17px] sm:text-[20px] lg:text-[21px] leading-[1.36] font-normal tracking-[-0.015em] text-black">
                 {loc.subtitle}
               </p>
             </RevealBlock>
@@ -131,7 +131,7 @@ export function JournalDetailPage({
                 .filter((p) => p.trim().length > 0)
                 .map((paragraph, idx) => (
                   <RevealBlock key={idx} delay={idx * 0.06}>
-                    <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
+                    <p className="text-[15px] leading-[1.68] text-[#262626]">
                       {paragraph}
                     </p>
                   </RevealBlock>
@@ -141,14 +141,14 @@ export function JournalDetailPage({
                 <div className="pt-6">
                   {loc.largeHeading.trim() && (
                     <RevealLine>
-                      <h2 className="text-[30px] sm:text-[40px] lg:text-[46px] leading-[1.08] font-normal tracking-[-0.025em] text-black">
+                      <h2 className="text-[24px] sm:text-[32px] lg:text-[36px] leading-[1.1] font-normal tracking-[-0.025em] text-black">
                         {loc.largeHeading}
                       </h2>
                     </RevealLine>
                   )}
                   {loc.largeHeadingText.trim() && (
                     <RevealBlock delay={0.06} className={loc.largeHeading.trim() ? 'mt-5' : ''}>
-                      <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
+                      <p className="text-[15px] leading-[1.68] text-[#262626]">
                         {loc.largeHeadingText}
                       </p>
                     </RevealBlock>
@@ -160,13 +160,13 @@ export function JournalDetailPage({
                 <div className="pt-4">
                   {loc.subHeading.trim() && (
                     <RevealLine>
-                      <h3 className="text-[22px] sm:text-[26px] leading-[1.2] font-normal tracking-[-0.02em] text-black">
+                      <h3 className="text-[19px] sm:text-[22px] leading-[1.2] font-normal tracking-[-0.02em] text-black">
                         {loc.subHeading}
                       </h3>
                     </RevealLine>
                   )}
                   <RevealBlock delay={0.06} className={loc.subHeading.trim() ? 'mt-3.5' : ''}>
-                    <p className="text-[16px] sm:text-[17px] leading-[1.68] text-[#262626]">
+                    <p className="text-[15px] leading-[1.68] text-[#262626]">
                       {loc.subHeadingText}
                     </p>
                   </RevealBlock>
@@ -219,7 +219,7 @@ export function JournalDetailPage({
           <button
             type="button"
             onClick={() => onSelectEntry(nextEntry)}
-            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[18px] sm:text-[21px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
           >
             <span>{t.nextEntry}</span>
             <ArrowDownRight className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />
@@ -228,7 +228,7 @@ export function JournalDetailPage({
           <button
             type="button"
             onClick={onOpenAllEntries}
-            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[18px] sm:text-[21px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
           >
             <span>{t.allEntriesLink}</span>
             <ArrowRight className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />

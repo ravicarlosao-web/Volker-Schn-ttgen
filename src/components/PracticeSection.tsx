@@ -70,13 +70,13 @@ export function PracticeSection() {
         {/* Section Header */}
         <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[42px] sm:text-[54px] lg:text-[62px] leading-[1.02] font-normal tracking-[-0.025em] text-black">
+            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
               {t.title}
             </h2>
           </RevealLine>
           {subtitle && (
             <RevealLine delay={0.12}>
-              <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[295px]">
+              <p className="text-[13px] leading-[1.45] text-[#595959] max-w-[295px]">
                 {subtitle}
               </p>
             </RevealLine>
@@ -135,7 +135,7 @@ export function PracticeSection() {
                           <span className="font-mono text-[11px] tracking-[0.1em] text-[#666666] tabular-nums w-10 shrink-0">
                             {item.code}
                           </span>
-                          <span className="text-[24px] sm:text-[30px] leading-tight font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
+                          <span className="text-[20px] sm:text-[24px] leading-tight font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
                             {item.title}
                           </span>
                         </div>
@@ -160,7 +160,7 @@ export function PracticeSection() {
                         transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
                         className="pb-7 pl-16 sm:pl-20 pr-6"
                       >
-                        <p className="text-[15px] leading-[1.58] text-[#262626] max-w-[460px]">
+                        <p className="text-[14px] leading-[1.58] text-[#262626] max-w-[460px]">
                           {item.description}
                         </p>
                         {item.tags.length > 0 && (

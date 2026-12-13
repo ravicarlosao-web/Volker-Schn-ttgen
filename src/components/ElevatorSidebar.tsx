@@ -43,7 +43,7 @@ export function ElevatorSidebar({
           <button
             type="button"
             onClick={() => onSelectFloor('index')}
-            className="text-[20px] font-semibold tracking-tight text-black hover:opacity-65 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+            className="text-[18px] font-semibold tracking-tight text-black hover:opacity-65 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
             aria-label={t.ariaHome}
           >
             VS.
@@ -132,7 +132,7 @@ export function ElevatorSidebar({
         <button
           type="button"
           onClick={() => onSelectFloor('index')}
-          className="text-[17px] font-semibold tracking-tight text-black whitespace-nowrap shrink-0 cursor-pointer"
+          className="text-[16px] font-semibold tracking-tight text-black whitespace-nowrap shrink-0 cursor-pointer"
           aria-label={t.ariaHome}
         >
           VS.

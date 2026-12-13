@@ -140,7 +140,7 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
         {wordmarkText && (
           <h1
             data-hero-wordmark
-            className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.7rem,6.9vw,6.75rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
+            className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.5rem,5.6vw,5.25rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
               hideWordmark ? 'opacity-0' : 'opacity-100'
             }`}
           >

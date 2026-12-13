@@ -122,12 +122,12 @@ export function ContactFooterSection({
         {/* Section Header */}
         <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[42px] sm:text-[54px] lg:text-[62px] leading-[1.02] font-normal tracking-[-0.025em] text-black">
+            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
               {t.title}
             </h2>
           </RevealLine>
           <RevealLine delay={0.12}>
-            <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[300px]">
+            <p className="text-[13px] leading-[1.45] text-[#595959] max-w-[300px]">
               {t.subtitle}
             </p>
           </RevealLine>
@@ -143,10 +143,10 @@ export function ContactFooterSection({
                   <div className="w-10 h-10 border border-black/30 flex items-center justify-center mb-6">
                     <Check className="w-5 h-5 text-black" strokeWidth={1.5} />
                   </div>
-                  <h3 className="text-[28px] sm:text-[32px] font-normal tracking-[-0.02em] text-black">
+                  <h3 className="text-[24px] sm:text-[26px] font-normal tracking-[-0.02em] text-black">
                     {t.form.confirmedTitle}
                   </h3>
-                  <p className="mt-4 text-[15px] leading-[1.6] text-[#333333]">
+                  <p className="mt-4 text-[14px] leading-[1.6] text-[#333333]">
                     {t.form.confirmedBody(name, selectedSubject)}
                   </p>
                   <button
@@ -176,7 +176,7 @@ export function ContactFooterSection({
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder={t.form.namePlaceholder}
-                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
+                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] md:text-[14.5px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
                       />
                     </div>
 
@@ -194,7 +194,7 @@ export function ContactFooterSection({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder={t.form.emailPlaceholder}
-                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
+                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] md:text-[14.5px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
                       />
                     </div>
                   </div>
@@ -214,7 +214,7 @@ export function ContactFooterSection({
                         value={organisation}
                         onChange={(e) => setOrganisation(e.target.value)}
                         placeholder={t.form.orgPlaceholder}
-                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
+                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] md:text-[14.5px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
                       />
                     </div>
 
@@ -231,7 +231,7 @@ export function ContactFooterSection({
                         value={location}
                         onChange={(e) => setLocation(e.target.value)}
                         placeholder={t.form.locationPlaceholder}
-                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
+                        className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] md:text-[14.5px] text-black placeholder:text-black/35 focus:outline-none transition-colors"
                       />
                     </div>
                   </div>
@@ -250,7 +250,7 @@ export function ContactFooterSection({
                           id="footer-subject"
                           value={subjectIndex}
                           onChange={(e) => setSubjectIndex(Number(e.target.value))}
-                          className="w-full appearance-none bg-transparent border-b border-black/25 focus:border-black py-3 pr-7 text-[16px] text-black focus:outline-none transition-colors cursor-pointer"
+                          className="w-full appearance-none bg-transparent border-b border-black/25 focus:border-black py-3 pr-7 text-[16px] md:text-[14.5px] text-black focus:outline-none transition-colors cursor-pointer"
                         >
                           {t.form.subjectOptions.map((option, idx) => (
                             <option key={option} value={idx}>
@@ -278,7 +278,7 @@ export function ContactFooterSection({
                           id="footer-scope"
                           value={scopeIndex}
                           onChange={(e) => setScopeIndex(Number(e.target.value))}
-                          className="w-full appearance-none bg-transparent border-b border-black/25 focus:border-black py-3 pr-7 text-[16px] text-black focus:outline-none transition-colors cursor-pointer"
+                          className="w-full appearance-none bg-transparent border-b border-black/25 focus:border-black py-3 pr-7 text-[16px] md:text-[14.5px] text-black focus:outline-none transition-colors cursor-pointer"
                         >
                           {t.form.scopeOptions.map((option, idx) => (
                             <option key={option} value={idx}>
@@ -310,7 +310,7 @@ export function ContactFooterSection({
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder={t.form.messagePlaceholder}
-                      className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] text-black placeholder:text-black/35 focus:outline-none resize-y transition-colors"
+                      className="w-full bg-transparent border-b border-black/25 focus:border-black py-3 text-[16px] md:text-[14.5px] text-black placeholder:text-black/35 focus:outline-none resize-y transition-colors"
                     />
                   </div>
 
@@ -380,7 +380,7 @@ export function ContactFooterSection({
                   </RevealLine>
 
                   <RevealBlock delay={0.12}>
-                    <address className="mt-4 not-italic text-[16px] leading-[1.7] text-black">
+                    <address className="mt-4 not-italic text-[14px] leading-[1.7] text-black">
                       {studioName}
                       {studioName && studioLocation && <br />}
                       {studioLocation}

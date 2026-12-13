@@ -63,12 +63,12 @@ export function PortfolioCataloguePage({
         {/* Monumental Title + Right Subtitle + Bottom 2px Rule */}
         <div className="pb-10 border-b-2 border-black flex flex-col lg:flex-row lg:items-end justify-between gap-8">
           <RevealLine delay={0.05}>
-            <h1 className="font-normal text-black tracking-[-0.03em] leading-[0.98] text-[clamp(3.25rem,8vw,6.25rem)]">
+            <h1 className="font-normal text-black tracking-[-0.03em] leading-[1] text-[clamp(2.4rem,6vw,4.75rem)]">
               {t.title}
             </h1>
           </RevealLine>
           <RevealBlock delay={0.12} className="lg:max-w-[400px]">
-            <p className="text-[18px] sm:text-[21px] leading-[1.35] font-normal tracking-[-0.015em] text-[#262626]">
+            <p className="text-[15px] sm:text-[17px] leading-[1.42] font-normal tracking-[-0.015em] text-[#262626]">
               {t.catalogueSubtitle}
             </p>
           </RevealBlock>
@@ -149,7 +149,7 @@ export function PortfolioCataloguePage({
 
               <div className="mt-3 flex items-baseline justify-between gap-4">
                 <RevealLine className="flex-1 min-w-0">
-                  <h2 className="text-[28px] sm:text-[36px] leading-[1.1] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
+                  <h2 className="text-[23px] sm:text-[29px] leading-[1.12] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
                     {leadWork.title}
                   </h2>
                 </RevealLine>
@@ -170,7 +170,7 @@ export function PortfolioCataloguePage({
                 </div>
                 <div className="lg:col-span-6">
                   <RevealBlock delay={0.08}>
-                    <p className="text-[15px] leading-[1.5] text-[#262626] max-w-[460px]">
+                    <p className="text-[14px] leading-[1.52] text-[#262626] max-w-[460px]">
                       {leadWork.lead}
                     </p>
                   </RevealBlock>
@@ -217,7 +217,7 @@ export function PortfolioCataloguePage({
 
                   <div className="mt-3 flex items-baseline justify-between gap-4">
                     <RevealLine delay={(idx % 2) * 0.06} className="flex-1 min-w-0">
-                      <h3 className="text-[24px] sm:text-[28px] leading-[1.15] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
+                      <h3 className="text-[20px] sm:text-[23px] leading-[1.18] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
                         {work.title}
                       </h3>
                     </RevealLine>

@@ -49,7 +49,7 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
       >
         {/* Index Code */}
         <motion.div style={{ y: rowY, opacity: rowOpacity }} className="md:col-span-2">
-          <span className="text-[38px] lg:text-[46px] leading-none font-normal tracking-[-0.02em] text-black group-hover:text-white group-hover:translate-x-3 tabular-nums inline-block transition-[color,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
+          <span className="text-[30px] lg:text-[36px] leading-none font-normal tracking-[-0.02em] text-black group-hover:text-white group-hover:translate-x-3 tabular-nums inline-block transition-[color,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
             {category.code}
           </span>
         </motion.div>
@@ -60,13 +60,13 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
           className="md:col-span-5"
         >
           <div className="md:group-hover:translate-x-1.5 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
-            <h3 className="text-[26px] lg:text-[32px] leading-[1.15] font-normal tracking-[-0.02em] text-black group-hover:text-white transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
+            <h3 className="text-[22px] lg:text-[26px] leading-[1.15] font-normal tracking-[-0.02em] text-black group-hover:text-white transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
               {category.title}
             </h3>
-            <p className="mt-2.5 font-mono text-[11px] tracking-[0.12em] uppercase text-[#262626] group-hover:text-white/85 transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
+            <p className="mt-2 font-mono text-[10.5px] tracking-[0.12em] uppercase text-[#262626] group-hover:text-white/85 transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
               {category.categoryLine}
             </p>
-            <p className="mt-2.5 font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666] group-hover:text-white/65 transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
+            <p className="mt-2 font-mono text-[10.5px] tracking-[0.12em] uppercase text-[#666666] group-hover:text-white/65 transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
               {category.metaLine}
             </p>
           </div>
@@ -139,12 +139,12 @@ export function ProjectsSection({ onSelectCategory }: ProjectsSectionProps) {
           {/* Section Title & Subtitle */}
           <div className="mt-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
             <RevealLine delay={0.05}>
-              <h2 className="text-[42px] sm:text-[54px] lg:text-[62px] leading-[1.02] font-normal tracking-[-0.025em] text-black">
+              <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
                 {t.title}
               </h2>
             </RevealLine>
             <RevealLine delay={0.12}>
-              <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[295px]">
+              <p className="text-[13px] leading-[1.45] text-[#595959] max-w-[295px]">
                 {t.subtitle}
               </p>
             </RevealLine>

@@ -123,10 +123,10 @@ export function JournalArchiveModal({
     >
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-black/20">
         <div>
-          <h3 className="text-[32px] sm:text-[40px] leading-tight font-normal tracking-[-0.02em]">
+          <h3 className="text-[26px] sm:text-[32px] leading-tight font-normal tracking-[-0.02em]">
             {t.archiveTitle}
           </h3>
-          <p className="mt-2 text-[14px] text-[#666666]">{t.archiveSubtitle}</p>
+          <p className="mt-2 text-[13px] text-[#666666]">{t.archiveSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -167,10 +167,10 @@ export function JournalArchiveModal({
                 {tJournal.categories[entry.category]}
               </span>
               <div className="md:col-span-7">
-                <span className="block text-[20px] sm:text-[22px] font-normal tracking-tight text-black group-hover:opacity-75">
+                <span className="block text-[17px] sm:text-[19px] font-normal tracking-tight text-black group-hover:opacity-75">
                   {loc.title}
                 </span>
-                <span className="mt-1.5 block text-[13px] text-[#666666]">
+                <span className="mt-1.5 block text-[12.5px] text-[#666666]">
                   {loc.subtitle}
                 </span>
               </div>
@@ -259,10 +259,10 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
           <div className="w-10 h-10 border border-black/30 flex items-center justify-center mb-6">
             <Check className="w-5 h-5 text-black" strokeWidth={1.5} />
           </div>
-          <h3 className="text-[32px] font-normal tracking-[-0.02em]">
+          <h3 className="text-[26px] font-normal tracking-[-0.02em]">
             {t.enquiryPreparedTitle}
           </h3>
-          <p className="mt-4 text-[15px] leading-[1.6] text-[#333333]">
+          <p className="mt-4 text-[14px] leading-[1.6] text-[#333333]">
             {t.enquiryPreparedBody(name, selectedSubject)}
           </p>
           <button
@@ -276,10 +276,10 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
       ) : (
         <form onSubmit={handleSubmit} className="max-w-[720px] space-y-6">
           <div>
-            <h3 className="text-[32px] font-normal tracking-[-0.02em]">
+            <h3 className="text-[26px] font-normal tracking-[-0.02em]">
               {t.enquiryTitle}
             </h3>
-            <p className="mt-2 text-[14px] text-[#666666]">
+            <p className="mt-2 text-[13px] text-[#666666]">
               {studioEmail ? `${studioEmail}${studioLoc ? ` · ${studioLoc}` : ''}` : t.enquiryMeta}
             </p>
           </div>
@@ -398,8 +398,8 @@ export function PrivacyModal({ onClose }: { onClose: () => void }) {
       closeLabel={t.close}
       onClose={onClose}
     >
-      <div className="max-w-[680px] space-y-5 text-[15px] leading-[1.65] text-[#333333]">
-        <h3 className="text-[32px] font-normal tracking-[-0.02em] text-black">
+      <div className="max-w-[680px] space-y-5 text-[14px] leading-[1.65] text-[#333333]">
+        <h3 className="text-[26px] font-normal tracking-[-0.02em] text-black">
           {t.privacyTitle}
         </h3>
         <p>{t.privacyBody1}</p>

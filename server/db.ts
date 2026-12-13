@@ -294,6 +294,101 @@ async function runSchemaAndSeed(): Promise<void> {
     return;
   }
 
+  // Production Deploy Protection:
+  // If this database already has Cloudinary URLs, user-managed rows (is_static_seed = 0),
+  // or user-edited site_settings (*_is_static = '0'), never run demo seeding or overwrite
+  // existing live data during a new deploy.
+  const [liveCountRes, cloudinaryCheckRes] = await Promise.all([
+    db.execute(`
+      SELECT
+        (SELECT COUNT(*) FROM portfolio_categories WHERE is_static_seed = 0) +
+        (SELECT COUNT(*) FROM projects WHERE is_static_seed = 0) +
+        (SELECT COUNT(*) FROM journal_entries WHERE is_static_seed = 0) AS live_rows,
+        (SELECT COUNT(*) FROM portfolio_categories) +
+        (SELECT COUNT(*) FROM projects) +
+        (SELECT COUNT(*) FROM journal_entries) AS total_rows
+    `),
+    db.execute(`
+      SELECT
+        (SELECT COUNT(*) FROM portfolio_categories WHERE image LIKE 'https://res.cloudinary.com/%') +
+        (SELECT COUNT(*) FROM projects WHERE image LIKE 'https://res.cloudinary.com/%' OR gallery_json LIKE '%https://res.cloudinary.com/%') +
+        (SELECT COUNT(*) FROM journal_entries WHERE image LIKE 'https://res.cloudinary.com/%' OR gallery_json LIKE '%https://res.cloudinary.com/%') +
+        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image') AND value LIKE '%https://res.cloudinary.com/%') AS cloudinary_refs,
+        (SELECT COUNT(*) FROM portfolio_categories WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%') +
+        (SELECT COUNT(*) FROM projects WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%' OR gallery_json LIKE '%/assets/%' OR gallery_json LIKE '%/src/assets/%') +
+        (SELECT COUNT(*) FROM journal_entries WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%' OR gallery_json LIKE '%/assets/%' OR gallery_json LIKE '%/src/assets/%') +
+        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image') AND (value LIKE '%/assets/%' OR value LIKE '%/src/assets/%')) AS local_asset_refs
+    `),
+  ]);
+
+  const liveRows = Number(liveCountRes.rows[0]?.live_rows ?? 0);
+  const totalRows = Number(liveCountRes.rows[0]?.total_rows ?? 0);
+  const cloudinaryRefs = Number(cloudinaryCheckRes.rows[0]?.cloudinary_refs ?? 0);
+  const localAssetRefs = Number(cloudinaryCheckRes.rows[0]?.local_asset_refs ?? 0);
+  const hasNonStaticSetting =
+    settingsFlagMap.get('hero_images_is_static') === '0' ||
+    settingsFlagMap.get('hero_image_is_static') === '0' ||
+    settingsFlagMap.get('practice_image_is_static') === '0' ||
+    settingsFlagMap.get('model_image_is_static') === '0' ||
+    settingsFlagMap.get('site_content_is_static') === '0';
+
+  if (cloudinaryRefs > 0 || liveRows > 0 || hasNonStaticSetting) {
+    const guardNowIso = new Date().toISOString();
+    for (const guardKey of [
+      'seeded_categories_v1',
+      'seeded_projects_v1',
+      'seeded_journal_v1',
+      'upgraded_static_seed_v1',
+    ]) {
+      await db.execute({
+        sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, '1', ?)`,
+        args: [guardKey, guardNowIso],
+      });
+    }
+
+    // If all images in DB are already hosted on Cloudinary (zero local demo asset paths left),
+    // automatically lock the database into 100% DB-authoritative mode so deploys never fall back
+    // to demonstrative static arrays or translations.
+    if (cloudinaryRefs > 0 && localAssetRefs === 0 && totalRows >= 0) {
+      if (!settingsFlagMap.has('site_content')) {
+        await db.execute({
+          sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES ('site_content', ?, ?)`,
+          args: [JSON.stringify(createDefaultSiteContent()), guardNowIso],
+        });
+        await db.execute({
+          sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES ('site_content_is_static', '0', ?)`,
+          args: [guardNowIso],
+        });
+      }
+      await Promise.all([
+        db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed != 0'),
+        db.execute('UPDATE projects SET is_static_seed = 0 WHERE is_static_seed != 0'),
+        db.execute('UPDATE journal_entries SET is_static_seed = 0 WHERE is_static_seed != 0'),
+        db.execute({
+          sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+          args: [guardNowIso],
+        }),
+      ]);
+      for (const flagKey of [
+        'hero_image_is_static',
+        'hero_images_is_static',
+        'practice_image_is_static',
+        'model_image_is_static',
+        'site_content_is_static',
+      ]) {
+        if (settingsFlagMap.has(flagKey.replace(/_is_static$/, ''))) {
+          await db.execute({
+            sql: `INSERT INTO site_settings (key, value, updated_at) VALUES (?, '0', ?)
+                  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+            args: [flagKey, guardNowIso],
+          });
+        }
+      }
+    }
+    return;
+  }
+
   const nowIso = new Date().toISOString();
 
   // Backfill is_static_seed + PT/DE translations on existing untouched seed rows (one-time upgrade)

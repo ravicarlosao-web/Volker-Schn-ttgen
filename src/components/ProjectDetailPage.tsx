@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight } from 'lucide-react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import { type ProjectItem } from '../data/formtectureData';
@@ -5,6 +6,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedProject } from '../i18n/projectTranslations';
 import { UI_TRANSLATIONS } from '../i18n/translations';
 import { ArchitecturalImage } from './ArchitecturalImage';
+import { ArtworkGalleryStage } from './ArtworkGalleryStage';
 import { RevealBlock, RevealLine } from './RevealText';
 
 interface ProjectDetailPageProps {
@@ -22,6 +24,31 @@ export function ProjectDetailPage({
   const { projects, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].projectDetail;
   const localizedProject = getLocalizedProject(project, language, staticCodePurged);
+
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [is3DGalleryOpen, setIs3DGalleryOpen] = useState(false);
+
+  const artworkPhotos = useMemo(() => {
+    const ordered = [
+      localizedProject.image,
+      ...(localizedProject.gallery ?? []),
+    ]
+      .map((src) => src?.trim())
+      .filter((src): src is string => Boolean(src));
+    return Array.from(new Set(ordered));
+  }, [localizedProject.image, localizedProject.gallery]);
+
+  useEffect(() => {
+    setActivePhotoIndex(0);
+    setIs3DGalleryOpen(false);
+  }, [project.id]);
+
+  const handleOpen3DAt = (idx?: number) => {
+    if (typeof idx === 'number' && idx >= 0) {
+      setActivePhotoIndex(idx);
+    }
+    setIs3DGalleryOpen(true);
+  };
 
   const currentIdx = projects.findIndex((p) => p.id === project.id);
   const nextProject =
@@ -45,7 +72,7 @@ export function ProjectDetailPage({
 
         {/* Monumental Work Title */}
         <RevealLine>
-          <h1 className="font-normal text-black tracking-[-0.03em] leading-[0.98] text-[clamp(2.75rem,7.2vw,6.25rem)] text-balance">
+          <h1 className="font-normal text-black tracking-[-0.03em] leading-[1] text-[clamp(2.15rem,5.5vw,4.75rem)] text-balance">
             {localizedProject.title}
           </h1>
         </RevealLine>
@@ -54,22 +81,25 @@ export function ProjectDetailPage({
         <div className="mt-8 lg:mt-10 pb-10 border-b-2 border-black grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-start-7 lg:col-span-6">
             <RevealBlock delay={0.08}>
-              <p className="text-[20px] sm:text-[24px] lg:text-[26px] leading-[1.32] font-normal tracking-[-0.015em] text-black">
+              <p className="text-[17px] sm:text-[20px] lg:text-[21px] leading-[1.36] font-normal tracking-[-0.015em] text-black">
                 {localizedProject.lead}
               </p>
             </RevealBlock>
           </div>
         </div>
 
-        {/* Large Full-Width Hero Photograph */}
-        <div className="mt-10 aspect-[16/10] w-full overflow-hidden bg-[#F2F2F2]">
-          <ArchitecturalImage
-            src={localizedProject.image}
-            alt={`${localizedProject.title} (${localizedProject.year})`}
-            fallbackTitle={localizedProject.title}
-            className="w-full h-full object-cover"
-          />
-        </div>
+        {/* Interactive Artwork Slide Stage (lateral nav + center click opens 3D gallery) */}
+        <ArtworkGalleryStage
+          title={localizedProject.title}
+          floor={localizedProject.floor}
+          year={localizedProject.year}
+          photos={artworkPhotos}
+          activeIndex={activePhotoIndex}
+          onChangeIndex={setActivePhotoIndex}
+          is3DOpen={is3DGalleryOpen}
+          onOpen3D={handleOpen3DAt}
+          onClose3D={() => setIs3DGalleryOpen(false)}
+        />
 
         {/* 5-Column Metadata Strip */}
         <div className="mt-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6 lg:gap-8">
@@ -139,12 +169,12 @@ export function ProjectDetailPage({
 
               <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <RevealLine>
-                  <h2 className="text-[38px] sm:text-[50px] lg:text-[58px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
+                  <h2 className="text-[30px] sm:text-[38px] lg:text-[44px] leading-[1.05] font-normal tracking-[-0.025em] text-black">
                     {t.approachHeading}
                   </h2>
                 </RevealLine>
                 <RevealLine delay={0.08}>
-                  <p className="text-[14px] leading-[1.45] text-[#595959] max-w-[260px]">
+                  <p className="text-[13px] leading-[1.45] text-[#595959] max-w-[260px]">
                     {t.approachSubtitle}
                   </p>
                 </RevealLine>
@@ -155,18 +185,18 @@ export function ProjectDetailPage({
                 {populatedSteps.map((step, idx) => (
                   <div
                     key={`${step.label}-${idx}`}
-                    className="py-10 lg:py-12 grid grid-cols-1 md:grid-cols-12 gap-6 items-start"
+                    className="py-9 lg:py-11 grid grid-cols-1 md:grid-cols-12 gap-6 items-start"
                   >
                     <div className="md:col-span-5">
                       <RevealLine delay={idx * 0.04}>
-                        <h3 className="text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black">
+                        <h3 className="text-[19px] sm:text-[22px] font-normal tracking-[-0.02em] text-black">
                           {step.label}
                         </h3>
                       </RevealLine>
                     </div>
                     <div className="md:col-span-7">
                       <RevealBlock delay={idx * 0.05 + 0.04}>
-                        <p className="text-[20px] sm:text-[24px] lg:text-[27px] leading-[1.32] font-normal tracking-[-0.015em] text-black">
+                        <p className="text-[17px] sm:text-[20px] lg:text-[22px] leading-[1.36] font-normal tracking-[-0.015em] text-black">
                           {step.text}
                         </p>
                       </RevealBlock>
@@ -198,19 +228,25 @@ export function ProjectDetailPage({
           return (
             <section className="mt-16 lg:mt-20">
               <div className={`grid ${gridClass} gap-6`}>
-                {galleryImages.map((imgSrc, index) => (
-                  <div
-                    key={`${localizedProject.id}-gallery-${index}`}
-                    className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2]`}
-                  >
-                    <ArchitecturalImage
-                      src={imgSrc}
-                      alt={`${localizedProject.title} — ${index + 1}`}
-                      fallbackTitle={`${localizedProject.title} (${index + 1})`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ))}
+                {galleryImages.map((imgSrc, index) => {
+                  const targetIdx = artworkPhotos.indexOf(imgSrc.trim());
+                  return (
+                    <button
+                      key={`${localizedProject.id}-gallery-${index}`}
+                      type="button"
+                      onClick={() => handleOpen3DAt(targetIdx >= 0 ? targetIdx : 0)}
+                      aria-label={`${localizedProject.title} — ${t.gallery.open3d} (${index + 1})`}
+                      className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2] group cursor-pointer block text-left focus-visible:outline-2 focus-visible:outline-black`}
+                    >
+                      <ArchitecturalImage
+                        src={imgSrc}
+                        alt={`${localizedProject.title} — ${index + 1}`}
+                        fallbackTitle={`${localizedProject.title} (${index + 1})`}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                      />
+                    </button>
+                  );
+                })}
               </div>
             </section>
           );
@@ -221,7 +257,7 @@ export function ProjectDetailPage({
           <button
             type="button"
             onClick={() => onSelectProject(nextProject)}
-            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[18px] sm:text-[21px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
           >
             <span>{t.nextWork}</span>
             <ArrowDownRight className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />
@@ -230,7 +266,7 @@ export function ProjectDetailPage({
           <button
             type="button"
             onClick={onOpenAllProjects}
-            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[22px] sm:text-[26px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+            className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/45 text-[18px] sm:text-[21px] font-normal tracking-[-0.02em] text-black hover:opacity-70 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
           >
             <span>{t.allWorks}</span>
             <ArrowRight className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />

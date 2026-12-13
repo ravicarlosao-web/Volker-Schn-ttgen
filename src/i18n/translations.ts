@@ -46,6 +46,20 @@ export interface UIStrings {
     nextWork: string;
     allWorks: string;
     typologyValues: Record<'SCULPTURE' | 'INSTALLATION' | 'SITE & PUBLIC' | 'SERIES', string>;
+    gallery: {
+      open3d: string;
+      prevPhoto: string;
+      nextPhoto: string;
+      clickCenterHint: string;
+      carouselCenterHint: string;
+      backTo3d: string;
+      zoomIn: string;
+      zoomOut: string;
+      resetZoom: string;
+      closeGallery: string;
+      plateLabel: string;
+      inspectDetail: string;
+    };
   };
   practice: {
     eyebrow: string;
@@ -234,6 +248,20 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         INSTALLATION: 'INSTALLATION',
         'SITE & PUBLIC': 'SITE & PUBLIC',
         SERIES: 'SERIES',
+      },
+      gallery: {
+        open3d: '3D GALLERY',
+        prevPhoto: 'Previous photograph',
+        nextPhoto: 'Next photograph',
+        clickCenterHint: 'CLICK CENTER FOR 3D GALLERY',
+        carouselCenterHint: 'CLICK CENTER FRAME TO INSPECT',
+        backTo3d: 'BACK TO 3D GALLERY',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        resetZoom: 'Reset zoom',
+        closeGallery: 'CLOSE',
+        plateLabel: 'PLATE',
+        inspectDetail: 'INSPECT',
       },
     },
     practice: {
@@ -529,6 +557,20 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         'SITE & PUBLIC': 'SÍTIO & PÚBLICA',
         SERIES: 'SÉRIE',
       },
+      gallery: {
+        open3d: 'GALERIA 3D',
+        prevPhoto: 'Fotografia anterior',
+        nextPhoto: 'Próxima fotografia',
+        clickCenterHint: 'CLIQUE NO CENTRO PARA GALERIA 3D',
+        carouselCenterHint: 'CLIQUE NO CENTRO PARA VER MELHOR',
+        backTo3d: 'VOLTAR À GALERIA 3D',
+        zoomIn: 'Ampliar',
+        zoomOut: 'Reduzir',
+        resetZoom: 'Repor ampliação',
+        closeGallery: 'FECHAR',
+        plateLabel: 'PRANCHA',
+        inspectDetail: 'VER MELHOR',
+      },
     },
     practice: {
       eyebrow: 'PISO M — PRÁTICA',
@@ -822,6 +864,20 @@ export const UI_TRANSLATIONS: Record<Language, UIStrings> = {
         INSTALLATION: 'INSTALLATION',
         'SITE & PUBLIC': 'ORT & ÖFFENTLICH',
         SERIES: 'SERIE',
+      },
+      gallery: {
+        open3d: '3D-GALERIE',
+        prevPhoto: 'Vorherige Aufnahme',
+        nextPhoto: 'Nächste Aufnahme',
+        clickCenterHint: 'MITTE FÜR 3D-GALERIE ANKLICKEN',
+        carouselCenterHint: 'MITTE FÜR DETAILANSICHT ANKLICKEN',
+        backTo3d: 'ZURÜCK ZUR 3D-GALERIE',
+        zoomIn: 'Vergrößern',
+        zoomOut: 'Verkleinern',
+        resetZoom: 'Zurücksetzen',
+        closeGallery: 'SCHLIESSEN',
+        plateLabel: 'TAFEL',
+        inspectDetail: 'DETAILANSICHT',
       },
     },
     practice: {
