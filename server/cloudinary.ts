@@ -66,9 +66,11 @@ export function isTrustedCloudinaryUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'https:') return false;
-    if (parsed.hostname !== 'res.cloudinary.com') return false;
+    if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return false;
     if (parsed.pathname.includes('..')) return false;
-    return parsed.pathname.startsWith(`/${cloudName}/image/upload/`);
+    return parsed.pathname
+      .toLowerCase()
+      .startsWith(`/${cloudName.toLowerCase()}/image/upload/`);
   } catch {
     return false;
   }
@@ -88,6 +90,10 @@ export async function uploadBufferToCloudinary(
 
   if (!cloudName || !apiKey || !apiSecret) {
     throw new Error('CLOUDINARY_NOT_CONFIGURED');
+  }
+
+  if (!buffer || buffer.byteLength === 0) {
+    throw new Error(`Empty image buffer for ${publicIdSlug}`);
   }
 
   cloudinary.config({

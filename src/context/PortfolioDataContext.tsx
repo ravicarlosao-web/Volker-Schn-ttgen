@@ -29,6 +29,7 @@ export interface PortfolioPayload {
 
 interface PortfolioDataContextValue extends PortfolioPayload {
   loading: boolean;
+  loadedOnce: boolean;
   refreshPortfolio: () => Promise<void>;
 }
 
@@ -47,6 +48,7 @@ const EMPTY_PAYLOAD: PortfolioPayload = {
 const PortfolioDataContext = createContext<PortfolioDataContextValue>({
   ...EMPTY_PAYLOAD,
   loading: true,
+  loadedOnce: false,
   refreshPortfolio: async () => {},
 });
 
@@ -57,6 +59,7 @@ export function PortfolioDataProvider({
 }) {
   const [data, setData] = useState<PortfolioPayload>(EMPTY_PAYLOAD);
   const [loading, setLoading] = useState(true);
+  const [loadedOnce, setLoadedOnce] = useState(false);
 
   const refreshPortfolio = useCallback(async () => {
     setLoading(true);
@@ -91,6 +94,7 @@ export function PortfolioDataProvider({
             : createEmptySiteContent(),
         staticCodePurged: Boolean(json.staticCodePurged),
       });
+      setLoadedOnce(true);
     } catch {
       // Keep current DB state cleanly if API is temporarily unavailable
     } finally {
@@ -107,6 +111,7 @@ export function PortfolioDataProvider({
       value={{
         ...data,
         loading,
+        loadedOnce,
         refreshPortfolio,
       }}
     >

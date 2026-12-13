@@ -606,7 +606,10 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
     await initDatabase();
     const current = await getPublicPortfolio();
     const selfOrigin = resolveSelfOrigin(req);
-    const allUrls = collectPortfolioImageUrls(current);
+    const allUrls = new Set(collectPortfolioImageUrls(current));
+    if (current.modelImage) {
+      allUrls.add(current.modelImage);
+    }
     const urlMap = new Map<string, string>();
     const pendingBuiltIn: string[] = [];
 
@@ -621,24 +624,32 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
     // Upload unique built-in assets in bounded batches of 4
     let imagesUploaded = 0;
     const BATCH_SIZE = 4;
+    let uploadError: unknown = null;
     for (let i = 0; i < pendingBuiltIn.length; i += BATCH_SIZE) {
       const batch = pendingBuiltIn.slice(i, i + BATCH_SIZE);
-      const uploadedBatch = await Promise.all(
-        batch.map(async (assetPath) => {
-          const buffer = await loadBuiltInAssetBuffer(assetPath, selfOrigin);
-          const fileBase = path.basename(assetPath, path.extname(assetPath));
-          const secureUrl = await uploadBufferToCloudinary(buffer, fileBase);
-          return { assetPath, secureUrl };
-        }),
-      );
-      for (const item of uploadedBatch) {
-        urlMap.set(item.assetPath, item.secureUrl);
-        imagesUploaded += 1;
+      try {
+        const uploadedBatch = await Promise.all(
+          batch.map(async (assetPath) => {
+            const buffer = await loadBuiltInAssetBuffer(assetPath, selfOrigin);
+            const fileBase = path.basename(assetPath, path.extname(assetPath));
+            const secureUrl = await uploadBufferToCloudinary(buffer, fileBase);
+            return { assetPath, secureUrl };
+          }),
+        );
+        for (const item of uploadedBatch) {
+          urlMap.set(item.assetPath, item.secureUrl);
+          imagesUploaded += 1;
+        }
+      } catch (batchErr) {
+        uploadError = batchErr;
+        break;
       }
     }
 
     const resolveMigrated = (raw: string): string => urlMap.get(raw) ?? raw;
-    const migratedHeroImages = current.heroImages.map(resolveMigrated);
+    const migratedHeroImages = current.heroImages
+      .map(resolveMigrated)
+      .filter(Boolean);
 
     const updatedPayload = {
       heroImage: migratedHeroImages[0] || resolveMigrated(current.heroImage),
@@ -664,7 +675,13 @@ app.post('/api/admin/migrate', requireAdmin, async (req, res) => {
       })),
     };
 
-    await syncAllToDatabase(updatedPayload);
+    if (imagesUploaded > 0 || !uploadError) {
+      await syncAllToDatabase(updatedPayload);
+    }
+
+    if (uploadError) {
+      throw uploadError;
+    }
 
     const verified = await getPublicPortfolio();
     const sync = computeCloudSyncStats(verified);
@@ -727,6 +744,9 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
   if (!ensureDatabaseAvailable(res)) return;
   try {
     const hasHeroArray = Array.isArray(req.body?.heroImages);
+    const allowEmptyHero = req.body?.allowEmptyHero === true;
+    const allowEmptyPractice = req.body?.allowEmptyPractice === true;
+
     const rawHeroImages = hasHeroArray
       ? (req.body.heroImages as unknown[])
           .map((u) => cleanString(u, 1200))
@@ -745,16 +765,22 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
     const hasModelField = req.body?.modelImage !== undefined;
     const modelImage = cleanString(req.body?.modelImage, 1200);
 
-    if (!hasHeroArray && heroImages.length === 0) {
+    if (heroImages.length === 0 && !allowEmptyHero) {
       res
         .status(400)
-        .json({ error: 'Please provide valid Hero slideshow image URLs.' });
+        .json({ error: 'Please provide at least one valid Hero slideshow image URL.' });
       return;
     }
     if (heroImages.some((img) => !isSafeAssetUrl(img))) {
       res
         .status(400)
         .json({ error: 'Please provide valid Hero slideshow image URLs.' });
+      return;
+    }
+    if (hasPracticeField && !practiceImage && !allowEmptyPractice) {
+      res
+        .status(400)
+        .json({ error: 'Please provide a valid Practice image URL.' });
       return;
     }
     if (practiceImage && !isSafeAssetUrl(practiceImage)) {

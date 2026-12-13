@@ -295,9 +295,9 @@ async function runSchemaAndSeed(): Promise<void> {
   }
 
   // Production Deploy Protection:
-  // If this database already has Cloudinary URLs, user-managed rows (is_static_seed = 0),
-  // or user-edited site_settings (*_is_static = '0'), never run demo seeding or overwrite
-  // existing live data during a new deploy.
+  // If this database already has Cloudinary URLs, external HTTPS image URLs,
+  // user-managed rows (is_static_seed = 0), or user-edited site_settings (*_is_static = '0'),
+  // never run demo seeding or overwrite existing live data during a new deploy.
   const [liveCountRes, cloudinaryCheckRes] = await Promise.all([
     db.execute(`
       SELECT
@@ -310,20 +310,25 @@ async function runSchemaAndSeed(): Promise<void> {
     `),
     db.execute(`
       SELECT
-        (SELECT COUNT(*) FROM portfolio_categories WHERE image LIKE 'https://res.cloudinary.com/%') +
-        (SELECT COUNT(*) FROM projects WHERE image LIKE 'https://res.cloudinary.com/%' OR gallery_json LIKE '%https://res.cloudinary.com/%') +
-        (SELECT COUNT(*) FROM journal_entries WHERE image LIKE 'https://res.cloudinary.com/%' OR gallery_json LIKE '%https://res.cloudinary.com/%') +
-        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image') AND value LIKE '%https://res.cloudinary.com/%') AS cloudinary_refs,
+        (SELECT COUNT(*) FROM portfolio_categories WHERE LOWER(image) LIKE 'https://res.cloudinary.com/%') +
+        (SELECT COUNT(*) FROM projects WHERE LOWER(image) LIKE 'https://res.cloudinary.com/%' OR LOWER(gallery_json) LIKE '%https://res.cloudinary.com/%') +
+        (SELECT COUNT(*) FROM journal_entries WHERE LOWER(image) LIKE 'https://res.cloudinary.com/%' OR LOWER(gallery_json) LIKE '%https://res.cloudinary.com/%') +
+        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image') AND LOWER(value) LIKE '%https://res.cloudinary.com/%') AS cloudinary_refs,
+        (SELECT COUNT(*) FROM portfolio_categories WHERE LOWER(image) LIKE 'https://%' OR LOWER(image) LIKE 'http://%') +
+        (SELECT COUNT(*) FROM projects WHERE LOWER(image) LIKE 'https://%' OR LOWER(image) LIKE 'http://%' OR LOWER(gallery_json) LIKE '%https://%' OR LOWER(gallery_json) LIKE '%http://%') +
+        (SELECT COUNT(*) FROM journal_entries WHERE LOWER(image) LIKE 'https://%' OR LOWER(image) LIKE 'http://%' OR LOWER(gallery_json) LIKE '%https://%' OR LOWER(gallery_json) LIKE '%http://%') +
+        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image') AND (LOWER(value) LIKE '%https://%' OR LOWER(value) LIKE '%http://%')) AS remote_refs,
         (SELECT COUNT(*) FROM portfolio_categories WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%') +
         (SELECT COUNT(*) FROM projects WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%' OR gallery_json LIKE '%/assets/%' OR gallery_json LIKE '%/src/assets/%') +
         (SELECT COUNT(*) FROM journal_entries WHERE image LIKE '/assets/%' OR image LIKE '/src/assets/%' OR gallery_json LIKE '%/assets/%' OR gallery_json LIKE '%/src/assets/%') +
-        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image') AND (value LIKE '%/assets/%' OR value LIKE '%/src/assets/%')) AS local_asset_refs
+        (SELECT COUNT(*) FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image') AND (value LIKE '%/assets/%' OR value LIKE '%/src/assets/%')) AS local_asset_refs
     `),
   ]);
 
   const liveRows = Number(liveCountRes.rows[0]?.live_rows ?? 0);
   const totalRows = Number(liveCountRes.rows[0]?.total_rows ?? 0);
   const cloudinaryRefs = Number(cloudinaryCheckRes.rows[0]?.cloudinary_refs ?? 0);
+  const remoteRefs = Number(cloudinaryCheckRes.rows[0]?.remote_refs ?? 0);
   const localAssetRefs = Number(cloudinaryCheckRes.rows[0]?.local_asset_refs ?? 0);
   const hasNonStaticSetting =
     settingsFlagMap.get('hero_images_is_static') === '0' ||
@@ -332,7 +337,7 @@ async function runSchemaAndSeed(): Promise<void> {
     settingsFlagMap.get('model_image_is_static') === '0' ||
     settingsFlagMap.get('site_content_is_static') === '0';
 
-  if (cloudinaryRefs > 0 || liveRows > 0 || hasNonStaticSetting) {
+  if (cloudinaryRefs > 0 || remoteRefs > 0 || liveRows > 0 || hasNonStaticSetting) {
     const guardNowIso = new Date().toISOString();
     for (const guardKey of [
       'seeded_categories_v1',
@@ -346,10 +351,10 @@ async function runSchemaAndSeed(): Promise<void> {
       });
     }
 
-    // If all images in DB are already hosted on Cloudinary (zero local demo asset paths left),
+    // If all active images in DB are already hosted remotely (Cloudinary / HTTPS, zero local demo asset paths left),
     // automatically lock the database into 100% DB-authoritative mode so deploys never fall back
     // to demonstrative static arrays or translations.
-    if (cloudinaryRefs > 0 && localAssetRefs === 0 && totalRows >= 0) {
+    if ((cloudinaryRefs > 0 || remoteRefs > 0) && localAssetRefs === 0 && totalRows >= 0) {
       if (!settingsFlagMap.has('site_content')) {
         await db.execute({
           sql: `INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES ('site_content', ?, ?)`,
@@ -752,7 +757,15 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   const [settingsRes, catRes, projRes, journalRes] = await Promise.all([
     db.execute(
       `SELECT key, value FROM site_settings WHERE key IN (
-        'hero_image', 'hero_images', 'practice_image', 'model_image', 'site_content', 'static_code_purged'
+        'hero_image',
+        'hero_images',
+        'hero_image_is_static',
+        'hero_images_is_static',
+        'practice_image',
+        'practice_image_is_static',
+        'model_image',
+        'site_content',
+        'static_code_purged'
       )`,
     ),
     db.execute(
@@ -787,7 +800,9 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   }
 
   const singleHeroSetting = settingsMap.get('hero_image') ?? '';
-  const heroIsUserManaged = settingsMap.get('hero_images_is_static') === '0';
+  const heroIsUserManaged =
+    settingsMap.get('hero_images_is_static') === '0' ||
+    settingsMap.get('hero_image_is_static') === '0';
   if (!staticCodePurged && !heroIsUserManaged && heroImages.length === 0) {
     heroImages = singleHeroSetting ? [singleHeroSetting] : HERO_IMAGES;
   }
@@ -1087,7 +1102,6 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
         'static_code_purged',
         'hero_images_is_static',
         'practice_image_is_static',
-        'model_image_is_static',
         'site_content_is_static'
       )`,
     ),
@@ -1109,7 +1123,6 @@ export async function getStaticSeedSummary(): Promise<StaticSeedSummary> {
   const siteSettingsStaticCount = [
     'hero_images_is_static',
     'practice_image_is_static',
-    'model_image_is_static',
     'site_content_is_static',
   ].filter((k) => flags.get(k) === '1').length;
 
@@ -1510,11 +1523,38 @@ export async function purgeStaticCodeAndSync(): Promise<{
   const db = getDb();
   const nowIso = new Date().toISOString();
 
-  // Delete untouched static seed rows from core archive tables
+  // Only delete untouched static seed rows that still point exclusively to built-in local assets
+  // and have NOT been migrated to Cloudinary or custom remote URLs.
   const [delCats, delProjs, delJournal] = await Promise.all([
-    db.execute('DELETE FROM portfolio_categories WHERE is_static_seed = 1'),
-    db.execute('DELETE FROM projects WHERE is_static_seed = 1'),
-    db.execute('DELETE FROM journal_entries WHERE is_static_seed = 1'),
+    db.execute(
+      `DELETE FROM portfolio_categories
+       WHERE is_static_seed = 1
+         AND LOWER(image) NOT LIKE 'https://%'
+         AND LOWER(image) NOT LIKE 'http://%'`,
+    ),
+    db.execute(
+      `DELETE FROM projects
+       WHERE is_static_seed = 1
+         AND LOWER(image) NOT LIKE 'https://%'
+         AND LOWER(image) NOT LIKE 'http://%'
+         AND LOWER(gallery_json) NOT LIKE '%https://%'
+         AND LOWER(gallery_json) NOT LIKE '%http://%'`,
+    ),
+    db.execute(
+      `DELETE FROM journal_entries
+       WHERE is_static_seed = 1
+         AND LOWER(image) NOT LIKE 'https://%'
+         AND LOWER(image) NOT LIKE 'http://%'
+         AND LOWER(gallery_json) NOT LIKE '%https://%'
+         AND LOWER(gallery_json) NOT LIKE '%http://%'`,
+    ),
+  ]);
+
+  // Promote any remaining rows containing remote/Cloudinary URLs so they are marked DB-owned
+  await Promise.all([
+    db.execute('UPDATE portfolio_categories SET is_static_seed = 0 WHERE is_static_seed = 1'),
+    db.execute('UPDATE projects SET is_static_seed = 0 WHERE is_static_seed = 1'),
+    db.execute('UPDATE journal_entries SET is_static_seed = 0 WHERE is_static_seed = 1'),
   ]);
 
   // If any user-owned project points to a purged category, reassign it if any DB category remains
@@ -1535,9 +1575,13 @@ export async function purgeStaticCodeAndSync(): Promise<{
     }
   }
 
-  // Clear untouched static site_settings values
+  // Clear ONLY untouched local-asset static site_settings values; NEVER wipe Cloudinary or HTTPS URLs
   const flagRes = await db.execute(
     `SELECT key, value FROM site_settings WHERE key IN (
+      'hero_image',
+      'hero_images',
+      'practice_image',
+      'model_image',
       'hero_image_is_static',
       'hero_images_is_static',
       'practice_image_is_static',
@@ -1552,19 +1596,26 @@ export async function purgeStaticCodeAndSync(): Promise<{
     }
   }
 
+  const hasRemoteUrl = (raw: string | undefined): boolean =>
+    Boolean(raw && /https?:\/\//i.test(raw));
+
   let purgedSettings = 0;
 
   if (flags.get('hero_images_is_static') === '1') {
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('hero_images', '[]', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [nowIso],
-    });
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('hero_image', '', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [nowIso],
-    });
+    const currentHeroVal = flags.get('hero_images') || flags.get('hero_image');
+    if (!hasRemoteUrl(currentHeroVal)) {
+      await db.execute({
+        sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('hero_images', '[]', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        args: [nowIso],
+      });
+      await db.execute({
+        sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('hero_image', '', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        args: [nowIso],
+      });
+      purgedSettings += 1;
+    }
     await db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('hero_images_is_static', '0', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -1575,35 +1626,38 @@ export async function purgeStaticCodeAndSync(): Promise<{
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       args: [nowIso],
     });
-    purgedSettings += 1;
   }
 
   if (flags.get('practice_image_is_static') === '1') {
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('practice_image', '', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [nowIso],
-    });
+    if (!hasRemoteUrl(flags.get('practice_image'))) {
+      await db.execute({
+        sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('practice_image', '', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        args: [nowIso],
+      });
+      purgedSettings += 1;
+    }
     await db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('practice_image_is_static', '0', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       args: [nowIso],
     });
-    purgedSettings += 1;
   }
 
   if (flags.get('model_image_is_static') === '1') {
-    await db.execute({
-      sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('model_image', '', ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      args: [nowIso],
-    });
+    if (!hasRemoteUrl(flags.get('model_image'))) {
+      await db.execute({
+        sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('model_image', '', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        args: [nowIso],
+      });
+      purgedSettings += 1;
+    }
     await db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('model_image_is_static', '0', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       args: [nowIso],
     });
-    purgedSettings += 1;
   }
 
   if (flags.get('site_content_is_static') === '1') {
@@ -1661,16 +1715,60 @@ export async function syncAllToDatabase(payload: {
   await initDatabase();
   const db = getDb();
   const nowIso = new Date().toISOString();
-  const resolvedHeroImages =
+
+  const existingSettingsRes = await db.execute(
+    `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
+  );
+  const existingSettings = new Map<string, string>();
+  for (const r of existingSettingsRes.rows) {
+    if (typeof r.key === 'string' && typeof r.value === 'string') {
+      existingSettings.set(r.key, r.value);
+    }
+  }
+
+  const incomingHeroImages =
     payload.heroImages && payload.heroImages.length > 0
-      ? payload.heroImages
-      : payload.heroImage
-        ? [payload.heroImage]
+      ? payload.heroImages.map((u) => u.trim()).filter(Boolean)
+      : payload.heroImage.trim()
+        ? [payload.heroImage.trim()]
         : [];
+
+  let existingHeroSlides: string[] = [];
+  try {
+    const parsed = JSON.parse(existingSettings.get('hero_images') ?? '[]') as unknown;
+    if (Array.isArray(parsed)) {
+      existingHeroSlides = parsed.filter(
+        (u): u is string => typeof u === 'string' && u.trim().length > 0,
+      );
+    }
+  } catch {
+    existingHeroSlides = [];
+  }
+  const existingSingleHero = (existingSettings.get('hero_image') ?? '').trim();
+  const resolvedHeroImages =
+    incomingHeroImages.length > 0
+      ? incomingHeroImages
+      : existingHeroSlides.length > 0
+        ? existingHeroSlides
+        : existingSingleHero
+          ? [existingSingleHero]
+          : [];
+
+  const resolvedPracticeImage =
+    payload.practiceImage.trim() || (existingSettings.get('practice_image') ?? '').trim();
+  const resolvedModelImage =
+    payload.modelImage.trim() || (existingSettings.get('model_image') ?? '').trim();
+
   await Promise.all([
-    updateHeroImagesSetting(resolvedHeroImages),
-    updateSiteImageSetting('practice_image', payload.practiceImage),
-    updateSiteImageSetting('model_image', payload.modelImage),
+    ...(resolvedHeroImages.length > 0
+      ? [updateHeroImagesSetting(resolvedHeroImages)]
+      : []),
+    ...(resolvedPracticeImage
+      ? [updateSiteImageSetting('practice_image', resolvedPracticeImage)]
+      : []),
+    ...(resolvedModelImage
+      ? [updateSiteImageSetting('model_image', resolvedModelImage)]
+      : []),
     ...(payload.siteContent ? [updateSiteContentSetting(payload.siteContent)] : []),
     db.execute({
       sql: `INSERT INTO site_settings (key, value, updated_at) VALUES ('static_code_purged', '1', ?)

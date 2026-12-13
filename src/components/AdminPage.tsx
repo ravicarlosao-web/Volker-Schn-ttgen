@@ -125,6 +125,12 @@ function ImageField({
 }: ImageFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+
+  useEffect(() => {
+    setPreviewError(false);
+  }, [value]);
 
   const processFile = async (file: File | undefined) => {
     if (!file || isUploading) return;
@@ -180,47 +186,95 @@ function ImageField({
           <div
             className={`w-full ${previewAspect} max-h-[240px] bg-black/5 border border-black/20 overflow-hidden`}
           >
-            <img
-              src={value}
-              alt={label}
-              className="w-full h-full object-cover"
-            />
+            {previewError ? (
+              <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#fafafa]">
+                <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-red-700">
+                  IMAGE PREVIEW UNAVAILABLE
+                </span>
+                <span className="mt-1 font-mono text-[9px] text-[#666666] break-all line-clamp-2">
+                  {value}
+                </span>
+              </div>
+            ) : (
+              <img
+                src={value}
+                alt={label}
+                onError={() => setPreviewError(true)}
+                className="w-full h-full object-cover"
+              />
+            )}
           </div>
           {cloudinaryConfigured && (
-            <button
-              type="button"
-              disabled={isUploading}
-              onClick={() => inputRef.current?.click()}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDrop}
-              className="w-full inline-flex items-center justify-center gap-2 border border-black/30 px-3 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
-              <span>
-                {isUploading ? 'UPLOADING IMAGE...' : 'REPLACE PHOTO (CLOUDINARY)'}
-              </span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => inputRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={handleDrop}
+                className="w-full inline-flex items-center justify-center gap-2 border border-black/30 px-3 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <span>
+                  {isUploading ? 'UPLOADING IMAGE...' : 'REPLACE PHOTO (CLOUDINARY)'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowUrlInput((prev) => !prev)}
+                className="font-mono text-[9px] tracking-[0.12em] uppercase text-[#595959] hover:text-black underline cursor-pointer"
+              >
+                {showUrlInput ? 'HIDE IMAGE URL' : 'VIEW / PASTE IMAGE URL'}
+              </button>
+              {showUrlInput && (
+                <input
+                  type="text"
+                  value={value}
+                  onChange={(e) => onChange(e.target.value)}
+                  placeholder="https://res.cloudinary.com/..."
+                  className="w-full bg-white border border-black/20 px-2.5 py-1.5 font-mono text-[10px] text-black focus:border-black focus:outline-none"
+                />
+              )}
+            </div>
           )}
         </div>
       ) : cloudinaryConfigured ? (
-        <button
-          type="button"
-          disabled={isUploading}
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={handleDrop}
-          className="w-full min-h-[132px] border border-dashed border-black/35 hover:border-black bg-[#fafafa] hover:bg-black/[0.03] px-4 py-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-        >
-          <Upload className="w-5 h-5 text-black/70" strokeWidth={1.5} />
-          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
-            {isUploading
-              ? 'UPLOADING IMAGE...'
-              : 'SELECT OR DROP IMAGE (CLOUDINARY)'}
-          </span>
-          <span className="font-mono text-[9px] tracking-[0.08em] uppercase text-[#666666]">
-            JPG, PNG, WEBP OR GIF · MAX 5MB
-          </span>
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            disabled={isUploading}
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleDrop}
+            className="w-full min-h-[132px] border border-dashed border-black/35 hover:border-black bg-[#fafafa] hover:bg-black/[0.03] px-4 py-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Upload className="w-5 h-5 text-black/70" strokeWidth={1.5} />
+            <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+              {isUploading
+                ? 'UPLOADING IMAGE...'
+                : 'SELECT OR DROP IMAGE (CLOUDINARY)'}
+            </span>
+            <span className="font-mono text-[9px] tracking-[0.08em] uppercase text-[#666666]">
+              JPG, PNG, WEBP OR GIF · MAX 5MB
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowUrlInput((prev) => !prev)}
+            className="font-mono text-[9px] tracking-[0.12em] uppercase text-[#595959] hover:text-black underline cursor-pointer"
+          >
+            {showUrlInput ? 'HIDE URL INPUT' : 'OR PASTE HTTPS / CLOUDINARY URL'}
+          </button>
+          {showUrlInput && (
+            <input
+              type="text"
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder="https://res.cloudinary.com/..."
+              className="w-full bg-white border border-black/20 px-2.5 py-1.5 font-mono text-[10px] text-black focus:border-black focus:outline-none"
+            />
+          )}
+        </div>
       ) : null}
 
       {!cloudinaryConfigured && (
@@ -425,6 +479,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     journalEntries,
     siteContent: liveSiteContent,
     staticCodePurged,
+    loading: portfolioLoading,
+    loadedOnce: portfolioLoadedOnce,
     refreshPortfolio,
   } = usePortfolioData();
 
@@ -490,13 +546,43 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const workFormRef = useRef<HTMLFormElement | null>(null);
   const journalFormRef = useRef<HTMLFormElement | null>(null);
 
-  // Hero & Site images + SiteContent state
-  const [heroDrafts, setHeroDrafts] = useState<string[]>(liveHeroImages);
-  const [practiceDraft, setPracticeDraft] = useState(livePracticeImage);
+  // Hero & Site images + SiteContent state (dirty-tracked so background refreshes never discard unsaved uploads/edits)
+  const [heroDrafts, setHeroDraftsState] = useState<string[]>(liveHeroImages);
+  const [heroDirty, setHeroDirty] = useState(false);
+  const setHeroDrafts = useCallback(
+    (updater: React.SetStateAction<string[]>) => {
+      setHeroDirty(true);
+      setHeroDraftsState(updater);
+    },
+    [],
+  );
+
+  const [practiceDraft, setPracticeDraftState] = useState(livePracticeImage);
+  const [practiceDirty, setPracticeDirty] = useState(false);
+  const setPracticeDraft = useCallback(
+    (updater: React.SetStateAction<string>) => {
+      setPracticeDirty(true);
+      setPracticeDraftState(updater);
+    },
+    [],
+  );
+
   const [heroSaving, setHeroSaving] = useState(false);
-  const [siteContentDraft, setSiteContentDraft] = useState<SiteContent>(
+  const [activeUploadsCount, setActiveUploadsCount] = useState(0);
+  const isAnyUploading = activeUploadsCount > 0;
+
+  const [siteContentDraft, setSiteContentDraftState] = useState<SiteContent>(
     () => liveSiteContent ?? createEmptySiteContent(),
   );
+  const [siteContentDirty, setSiteContentDirty] = useState(false);
+  const setSiteContentDraft = useCallback(
+    (updater: React.SetStateAction<SiteContent>) => {
+      setSiteContentDirty(true);
+      setSiteContentDraftState(updater);
+    },
+    [],
+  );
+
   const [siteContentLang, setSiteContentLang] = useState<ContentLang>('en');
   const [siteContentSaving, setSiteContentSaving] = useState(false);
 
@@ -542,16 +628,19 @@ export function AdminPage({ onExit }: AdminPageProps) {
   }, []);
 
   useEffect(() => {
-    setHeroDrafts(liveHeroImages);
-  }, [liveHeroImages]);
+    if (!portfolioLoadedOnce || heroDirty) return;
+    setHeroDraftsState(liveHeroImages);
+  }, [liveHeroImages, portfolioLoadedOnce, heroDirty]);
 
   useEffect(() => {
-    setPracticeDraft(livePracticeImage);
-  }, [livePracticeImage]);
+    if (!portfolioLoadedOnce || practiceDirty) return;
+    setPracticeDraftState(livePracticeImage);
+  }, [livePracticeImage, portfolioLoadedOnce, practiceDirty]);
 
   useEffect(() => {
-    setSiteContentDraft(liveSiteContent ?? createEmptySiteContent());
-  }, [liveSiteContent]);
+    if (!portfolioLoadedOnce || siteContentDirty) return;
+    setSiteContentDraftState(liveSiteContent ?? createEmptySiteContent());
+  }, [liveSiteContent, portfolioLoadedOnce, siteContentDirty]);
 
   useEffect(() => {
     if (
@@ -693,6 +782,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
         return null;
       }
 
+      setActiveUploadsCount((c) => c + 1);
       try {
         // 1. Request signed Cloudinary upload parameters from our server
         const signRes = await adminFetch('/api/admin/upload/sign', {
@@ -772,6 +862,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
       } catch {
         notify('err', 'Network error uploading image.');
         return null;
+      } finally {
+        setActiveUploadsCount((c) => Math.max(0, c - 1));
       }
     },
     [token, adminFetch, notify],
@@ -849,7 +941,27 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
   const handleSaveHero = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!portfolioLoadedOnce || portfolioLoading) {
+      notify('err', 'Still loading site images from database. Please try again.');
+      return;
+    }
+    if (isAnyUploading) {
+      notify('err', 'Please wait for active image uploads to finish before saving.');
+      return;
+    }
+
     const validHeroImages = heroDrafts.map((u) => u.trim()).filter(Boolean);
+    if (validHeroImages.length === 0) {
+      notify('err', 'At least one Hero slideshow image is required.');
+      return;
+    }
+
+    const trimmedPractice = practiceDraft.trim();
+    if (!trimmedPractice && livePracticeImage.trim()) {
+      notify('err', 'Practice section photograph cannot be empty.');
+      return;
+    }
+
     setHeroSaving(true);
     try {
       const res = await adminFetch('/api/admin/hero', {
@@ -857,7 +969,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
         body: JSON.stringify({
           heroImage: validHeroImages[0] ?? '',
           heroImages: validHeroImages,
-          practiceImage: practiceDraft.trim(),
+          ...(trimmedPractice ? { practiceImage: trimmedPractice } : {}),
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -865,6 +977,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
         notify('err', body.error || 'Unable to update site images.');
         return;
       }
+      setHeroDirty(false);
+      setPracticeDirty(false);
       await refreshPortfolio();
       await refreshAdminStatus();
       notify('ok', 'Hero slideshow and studio images saved to database.');
@@ -877,6 +991,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
   const handleSaveSiteContent = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!portfolioLoadedOnce || portfolioLoading) {
+      notify('err', 'Still loading studio texts from database. Please try again.');
+      return;
+    }
+
     const trimmedEmail = siteContentDraft.contactEmail.trim();
     if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       notify('err', 'Please provide a valid contact email address.');
@@ -906,6 +1025,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
         notify('err', body.error || 'Unable to update studio texts & biography.');
         return;
       }
+      setSiteContentDirty(false);
       await refreshPortfolio();
       await refreshAdminStatus();
       notify('ok', 'Studio copy, disciplines, biography, and contact saved to database.');
@@ -2494,13 +2614,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-black/15">
                 <ImageField
-                  label="PRACTICE SECTION PHOTOGRAPH"
+                  label="PRACTICE SECTION PHOTOGRAPH *"
                   value={practiceDraft}
                   onChange={setPracticeDraft}
                   onUploadFile={handleUploadImage}
                   cloudinaryConfigured={cloudinaryConfigured}
                   previewAspect="aspect-[4/4]"
-                  allowClear
                 />
                 <div className="border border-black/15 bg-[#fafafa] p-5 flex flex-col justify-between gap-4">
                   <div className="space-y-2">
@@ -2525,8 +2644,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    setHeroDrafts(liveHeroImages);
-                    setPracticeDraft(livePracticeImage);
+                    setHeroDraftsState(liveHeroImages);
+                    setHeroDirty(false);
+                    setPracticeDraftState(livePracticeImage);
+                    setPracticeDirty(false);
                   }}
                   className="border border-black/25 px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:border-black cursor-pointer"
                 >
@@ -2534,12 +2655,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </button>
                 <button
                   type="submit"
-                  disabled={heroSaving}
+                  disabled={heroSaving || isAnyUploading || !portfolioLoadedOnce}
                   className="inline-flex items-center gap-3 border border-black bg-black text-white px-6 py-3 font-mono text-[10px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <ImagePlus className="w-3.5 h-3.5" />
                   <span>
-                    {heroSaving ? 'SAVING...' : 'UPDATE SITE IMAGES'}
+                    {isAnyUploading
+                      ? 'UPLOADING IMAGE...'
+                      : heroSaving
+                        ? 'SAVING...'
+                        : 'UPDATE SITE IMAGES'}
                   </span>
                 </button>
               </div>
@@ -3108,16 +3233,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
               <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-black/15">
                 <button
                   type="button"
-                  onClick={() =>
-                    setSiteContentDraft(liveSiteContent ?? createEmptySiteContent())
-                  }
+                  onClick={() => {
+                    setSiteContentDraftState(liveSiteContent ?? createEmptySiteContent());
+                    setSiteContentDirty(false);
+                  }}
                   className="border border-black/25 px-4 py-3 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:border-black cursor-pointer"
                 >
                   REVERT TEXTS
                 </button>
                 <button
                   type="submit"
-                  disabled={siteContentSaving}
+                  disabled={siteContentSaving || !portfolioLoadedOnce}
                   className="inline-flex items-center gap-3 border border-black bg-black text-white px-6 py-3 font-mono text-[10px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Database className="w-3.5 h-3.5" />
@@ -3560,14 +3686,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="submit"
-                disabled={categorySaving}
+                disabled={categorySaving || isAnyUploading}
                 className="w-full border border-black bg-black text-white py-3.5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
               >
-                {categorySaving
-                  ? 'SAVING...'
-                  : editingCategoryId
-                    ? 'SAVE CATEGORY CHANGES'
-                    : 'CREATE CATEGORY'}
+                {isAnyUploading
+                  ? 'UPLOADING IMAGE...'
+                  : categorySaving
+                    ? 'SAVING...'
+                    : editingCategoryId
+                      ? 'SAVE CATEGORY CHANGES'
+                      : 'CREATE CATEGORY'}
               </button>
             </form>
           </section>
@@ -4333,14 +4461,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="submit"
-                disabled={workSaving}
+                disabled={workSaving || isAnyUploading}
                 className="w-full border border-black bg-black text-white py-3.5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
               >
-                {workSaving
-                  ? 'SAVING...'
-                  : editingWorkId
-                    ? 'SAVE WORK CHANGES'
-                    : 'PUBLISH NEW WORK'}
+                {isAnyUploading
+                  ? 'UPLOADING IMAGE...'
+                  : workSaving
+                    ? 'SAVING...'
+                    : editingWorkId
+                      ? 'SAVE WORK CHANGES'
+                      : 'PUBLISH NEW WORK'}
               </button>
             </form>
           </section>
@@ -5260,14 +5390,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="submit"
-                disabled={journalSaving}
+                disabled={journalSaving || isAnyUploading}
                 className="w-full border border-black bg-black text-white py-3.5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
               >
-                {journalSaving
-                  ? 'SAVING...'
-                  : editingJournalId
-                    ? 'SAVE JOURNAL ENTRY'
-                    : 'PUBLISH JOURNAL ENTRY'}
+                {isAnyUploading
+                  ? 'UPLOADING IMAGE...'
+                  : journalSaving
+                    ? 'SAVING...'
+                    : editingJournalId
+                      ? 'SAVE JOURNAL ENTRY'
+                      : 'PUBLISH JOURNAL ENTRY'}
               </button>
             </form>
           </section>
@@ -5398,8 +5530,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     <div className="border border-red-300 bg-red-50 p-4 space-y-3">
                       <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-red-900">
                         ZONA DE LIMPEZA: Remover apenas os {staticSeedSummary.totalStaticRecords} item(ns)
-                        iniciais ainda não editados do banco de dados (obras/textos criados ou editados
-                        por si não são apagados).
+                        iniciais locais ainda não editados e não migrados para o Cloudinary (imagens já
+                        no Cloudinary ou editadas por si nunca são apagadas).
                       </p>
                       <div className="flex flex-wrap gap-3">
                         <button
