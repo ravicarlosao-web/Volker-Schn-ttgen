@@ -35,7 +35,6 @@ import {
   getPublicPortfolio,
   getSiteImageUrls,
   getStaticSeedSummary,
-  importCleanDatabaseHalf,
   initDatabase,
   insertEnquiry,
   inspectDatabaseTables,
@@ -63,15 +62,6 @@ import {
   updateSiteImageSetting,
   wipeDatabaseAndDropTables,
 } from './server/db.ts';
-import {
-  HERO_IMAGE,
-  HERO_IMAGES,
-  JOURNAL_ENTRIES,
-  MODEL_IMAGE,
-  PORTFOLIO_CATEGORIES,
-  PRACTICE_IMAGE,
-  PROJECTS,
-} from './src/data/formtectureData.ts';
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -661,97 +651,6 @@ app.post('/api/admin/database/wipe', requireAdmin, async (_req, res) => {
     });
   } catch (err) {
     handleRouteError(res, err, 'Unable to delete database content and tables.');
-  }
-});
-
-// Button 3 prep: Return exact Half 1 (site settings + categories) and Half 2 (works + journal) asset manifests
-app.post('/api/admin/database/clean-plan', requireAdmin, (_req, res) => {
-  if (!ensureDatabaseAvailable(res)) return;
-  const half1Set = new Set<string>([
-    HERO_IMAGE,
-    ...HERO_IMAGES,
-    PRACTICE_IMAGE,
-    MODEL_IMAGE,
-    ...PORTFOLIO_CATEGORIES.map((c) => c.image),
-  ].filter(Boolean));
-
-  const half2Set = new Set<string>();
-  for (const p of PROJECTS) {
-    if (p.image && !half1Set.has(p.image)) half2Set.add(p.image);
-    for (const g of p.gallery) {
-      if (g && !half1Set.has(g)) half2Set.add(g);
-    }
-  }
-  for (const j of JOURNAL_ENTRIES) {
-    if (j.image && !half1Set.has(j.image)) half2Set.add(j.image);
-    for (const g of j.gallery ?? []) {
-      if (g && !half1Set.has(g)) half2Set.add(g);
-    }
-  }
-
-  res.json({
-    ok: true,
-    cloudinaryConfigured: isCloudinaryConfigured(),
-    half1Assets: Array.from(half1Set),
-    half2Assets: Array.from(half2Set),
-  });
-});
-
-// Button 3 execution: Import clean organized studio data half-by-half (Half 1 -> Half 2)
-app.post('/api/admin/database/import-half', requireAdmin, async (req, res) => {
-  if (!ensureDatabaseAvailable(res)) return;
-  try {
-    const halfRaw = Number(req.body?.half);
-    if (halfRaw !== 1 && halfRaw !== 2) {
-      res.status(400).json({ error: 'Invalid import half (must be 1 or 2).' });
-      return;
-    }
-
-    const validatedMap: Record<string, string> = {};
-    const rawMap = req.body?.urlMap;
-    if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
-      const entries = Object.entries(rawMap as Record<string, unknown>).slice(0, 80);
-      for (const [srcRaw, dstRaw] of entries) {
-        const src = cleanString(srcRaw, 1200);
-        const dst = cleanString(dstRaw, 1200);
-        if (!src || !isTrustedCloudinaryUrl(dst)) {
-          res.status(400).json({
-            error:
-              'Mapped asset URLs must point strictly to your verified Cloudinary cloud.',
-          });
-          return;
-        }
-        validatedMap[src] = dst;
-      }
-    }
-
-    const result = await importCleanDatabaseHalf({
-      half: halfRaw,
-      urlMap: validatedMap,
-    });
-    const verification = buildVerifyPayload(result.inspection);
-    const { portfolio } = result.inspection;
-
-    res.json({
-      ok: true,
-      half: result.half,
-      settingsWritten: result.settingsWritten,
-      categoriesWritten: result.categoriesWritten,
-      projectsWritten: result.projectsWritten,
-      journalWritten: result.journalWritten,
-      verification,
-      sync: verification.sync,
-      counts: {
-        siteImages:
-          portfolio.heroImages.filter(Boolean).length +
-          (portfolio.practiceImage ? 1 : 0),
-        categories: portfolio.categories.length,
-        projects: portfolio.projects.length,
-        journal: portfolio.journalEntries.length,
-      },
-    });
-  } catch (err) {
-    handleRouteError(res, err, 'Unable to import clean database half.');
   }
 });
 
@@ -2177,8 +2076,13 @@ async function startLocalServer(): Promise<void> {
           req.originalUrl,
           rawHtml,
         );
-        const portfolio = await getPublicPortfolio();
-        const enriched = injectHtmlSeoMeta(transformed, req, portfolio);
+        let enriched = transformed;
+        try {
+          const portfolio = await getPublicPortfolio();
+          enriched = injectHtmlSeoMeta(transformed, req, portfolio);
+        } catch {
+          // Keep transformed HTML shell if DB lookup is unavailable
+        }
         const headers: Record<string, string> = {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store, max-age=0',

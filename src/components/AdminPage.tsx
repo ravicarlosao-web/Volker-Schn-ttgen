@@ -534,14 +534,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
     useState<DatabaseVerificationReport | null>(null);
   const [wipingDb, setWipingDb] = useState(false);
   const [confirmWipeOpen, setConfirmWipeOpen] = useState(false);
-  const [importingHalves, setImportingHalves] = useState(false);
-  const [halfImportProgress, setHalfImportProgress] = useState<{
-    percent: number;
-    phaseLabel: string;
-  } | null>(null);
-  const [lastHalfImportSummary, setLastHalfImportSummary] = useState<
-    string | null
-  >(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   // Login / First-run setup form
@@ -2137,15 +2129,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
       const summary =
         restoredTotal > 0
-          ? `Sincronização concluída: ${restoredTotal} registo(s) gravado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal e definições/textos EN/PT/DE). Modo 100% Banco de Dados ativo.`
+          ? `Sincronização concluída: ${restoredTotal} registo(s) gravado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`
           : syncedTotal > 0
             ? `Sincronização concluída: ${syncedTotal} registo(s) promovido(s) e guardado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`
-            : `Banco de dados verificado e sincronizado (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`;
+            : `Tabelas inicializadas e sincronizadas (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`;
 
       setLastDbSyncSummary(summary);
       await refreshPortfolio();
       await fetchAdminStatusAndEnquiries();
-      notify('ok', 'Tudo sincronizado e guardado no banco de dados.');
+      notify('ok', 'Banco de dados verificado e sincronizado.');
     } catch {
       notify('err', 'Network error synchronizing with database.');
     } finally {
@@ -2210,7 +2202,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
           } else {
             notify(
               'err',
-              'Banco vazio ou tabelas eliminadas. Use o envio metade a metade para repor tudo limpo.',
+              'Banco vazio ou tabelas eliminadas. Inicialize as tabelas e adicione conteúdo no painel.',
             );
           }
         }
@@ -2233,8 +2225,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       activeTab === 'sync' &&
       !verifyReport &&
       !verifyingDb &&
-      !wipingDb &&
-      !importingHalves
+      !wipingDb
     ) {
       void handleVerifyDatabase({ silent: true });
     }
@@ -2244,12 +2235,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
     verifyReport,
     verifyingDb,
     wipingDb,
-    importingHalves,
     handleVerifyDatabase,
   ]);
 
   const handleWipeDatabase = async () => {
-    if (!adminStorage.persistenceEnabled || wipingDb || importingHalves) return;
+    if (!adminStorage.persistenceEnabled || wipingDb) return;
     setWipingDb(true);
     try {
       const res = await adminFetch('/api/admin/database/wipe', {
@@ -2279,271 +2269,20 @@ export function AdminPage({ onExit }: AdminPageProps) {
       setHeroDirty(false);
       setPracticeDirty(false);
       setSiteContentDirty(false);
-      setLastDbSyncSummary(null);
-      setLastMigrationSummary(null);
-      setLastHalfImportSummary(
-        'Todo o conteúdo e todas as tabelas foram eliminados do banco de dados. Clique no Passo 3 para enviar tudo metade a metade de forma limpa e organizada.',
+      setLastDbSyncSummary(
+        'Todo o conteúdo e todas as tabelas foram eliminados do banco de dados. Clique no Passo 3 para recriar as tabelas vazias e inserir o conteúdo real no painel.',
       );
+      setLastMigrationSummary(null);
       applyVerificationReport(body.verification);
+      await refreshPortfolio();
       notify(
         'ok',
-        'Conteúdo e tabelas eliminados com sucesso. Pronto para enviar tudo metade a metade.',
+        'Conteúdo e tabelas eliminados com sucesso.',
       );
     } catch {
       notify('err', 'Erro de rede ao eliminar conteúdo e tabelas.');
     } finally {
       setWipingDb(false);
-    }
-  };
-
-  const uploadAssetsChunkedForHalf = async (
-    assets: string[],
-    cloudinaryConfigured: boolean,
-    halfLabel: string,
-    startPct: number,
-    endPct: number,
-  ): Promise<{ urlMap: Record<string, string>; failedCount: number }> => {
-    const urlMap: Record<string, string> = {};
-    if (!cloudinaryConfigured || assets.length === 0) {
-      return { urlMap, failedCount: 0 };
-    }
-
-    let failedCount = 0;
-    const BATCH_SIZE = 3;
-    for (let i = 0; i < assets.length; i += BATCH_SIZE) {
-      const chunk = assets.slice(i, i + BATCH_SIZE);
-      const pct = Math.round(
-        startPct + ((i + chunk.length) / assets.length) * (endPct - startPct),
-      );
-      setHalfImportProgress({
-        percent: Math.min(endPct, Math.max(startPct, pct)),
-        phaseLabel: `${halfLabel} — A enviar imagens para o Cloudinary (${Math.min(i + chunk.length, assets.length)} / ${assets.length})...`,
-      });
-
-      const directResults = await Promise.allSettled(
-        chunk.map(async (srcUrl) => {
-          const secureUrl = await uploadBuiltInAssetForMigration(srcUrl);
-          return { srcUrl, secureUrl };
-        }),
-      );
-
-      const fallbackUrls: string[] = [];
-      for (let j = 0; j < directResults.length; j += 1) {
-        const resItem = directResults[j];
-        if (resItem.status === 'fulfilled') {
-          urlMap[resItem.value.srcUrl] = resItem.value.secureUrl;
-        } else {
-          fallbackUrls.push(chunk[j]);
-        }
-      }
-
-      if (fallbackUrls.length > 0) {
-        const batchRes = await adminFetch('/api/admin/migrate/batch', {
-          method: 'POST',
-          body: JSON.stringify({
-            urls: fallbackUrls.slice(0, 3),
-            commitToDb: false,
-          }),
-        });
-        const batchBody = (await batchRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          urlMap?: Record<string, string>;
-          failed?: Array<{ url: string; reason: string }>;
-        };
-        if (batchRes.ok && batchBody.ok && batchBody.urlMap) {
-          Object.assign(urlMap, batchBody.urlMap);
-          failedCount += Array.isArray(batchBody.failed)
-            ? batchBody.failed.length
-            : 0;
-        } else {
-          failedCount += fallbackUrls.length;
-        }
-      }
-    }
-
-    return { urlMap, failedCount };
-  };
-
-  const handleCleanHalfByHalfImport = async () => {
-    if (!adminStorage.persistenceEnabled || importingHalves || wipingDb) return;
-    setImportingHalves(true);
-    setConfirmWipeOpen(false);
-    setHalfImportProgress({
-      percent: 5,
-      phaseLabel: 'A preparar plano limpo (Metade 1/2 e Metade 2/2)...',
-    });
-
-    try {
-      const planRes = await adminFetch('/api/admin/database/clean-plan', {
-        method: 'POST',
-      });
-      const planBody = (await planRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        cloudinaryConfigured?: boolean;
-        half1Assets?: string[];
-        half2Assets?: string[];
-        error?: string;
-      };
-      if (!planRes.ok || !planBody.ok) {
-        notify(
-          'err',
-          planBody.error || 'Não foi possível preparar o plano de envio.',
-        );
-        return;
-      }
-
-      const useCloudinary = Boolean(planBody.cloudinaryConfigured);
-      const half1Assets = Array.isArray(planBody.half1Assets)
-        ? planBody.half1Assets
-        : [];
-      const half2Assets = Array.isArray(planBody.half2Assets)
-        ? planBody.half2Assets
-        : [];
-
-      // METADE 1/2: Hero + Practice + Site Texts (EN/PT/DE) + Categories
-      setHalfImportProgress({
-        percent: 10,
-        phaseLabel:
-          'Metade 1/2 — A preparar imagens principais, textos EN/PT/DE e categorias...',
-      });
-      const half1Upload = await uploadAssetsChunkedForHalf(
-        half1Assets,
-        useCloudinary,
-        'Metade 1/2',
-        12,
-        42,
-      );
-
-      setHalfImportProgress({
-        percent: 46,
-        phaseLabel:
-          'Metade 1/2 — A gravar tabelas base, Site & Textos e Categorias no banco...',
-      });
-      const resHalf1 = await adminFetch('/api/admin/database/import-half', {
-        method: 'POST',
-        body: JSON.stringify({
-          half: 1,
-          urlMap: half1Upload.urlMap,
-        }),
-      });
-      const bodyHalf1 = (await resHalf1.json().catch(() => ({}))) as {
-        ok?: boolean;
-        categoriesWritten?: number;
-        verification?: DatabaseVerificationReport;
-        error?: string;
-      };
-      if (!resHalf1.ok || !bodyHalf1.ok) {
-        notify(
-          'err',
-          bodyHalf1.error || 'Falha ao enviar a Metade 1/2 para o banco.',
-        );
-        return;
-      }
-      if (bodyHalf1.verification) {
-        applyVerificationReport(bodyHalf1.verification);
-      }
-
-      // METADE 2/2: Works (17) + Journal (3) + Translations (EN/PT/DE)
-      setHalfImportProgress({
-        percent: 50,
-        phaseLabel:
-          'Metade 2/2 — A preparar imagens das 17 Obras e 3 Entradas do Jornal...',
-      });
-      const half2Upload = await uploadAssetsChunkedForHalf(
-        half2Assets,
-        useCloudinary,
-        'Metade 2/2',
-        52,
-        88,
-      );
-
-      const combinedUrlMap = {
-        ...half1Upload.urlMap,
-        ...half2Upload.urlMap,
-      };
-
-      setHalfImportProgress({
-        percent: 92,
-        phaseLabel:
-          'Metade 2/2 — A gravar todas as Obras e Jornal organizados no banco...',
-      });
-      const resHalf2 = await adminFetch('/api/admin/database/import-half', {
-        method: 'POST',
-        body: JSON.stringify({
-          half: 2,
-          urlMap: combinedUrlMap,
-        }),
-      });
-      const bodyHalf2 = (await resHalf2.json().catch(() => ({}))) as {
-        ok?: boolean;
-        projectsWritten?: number;
-        journalWritten?: number;
-        verification?: DatabaseVerificationReport;
-        error?: string;
-      };
-      if (!resHalf2.ok || !bodyHalf2.ok) {
-        notify(
-          'err',
-          bodyHalf2.error || 'Falha ao enviar a Metade 2/2 para o banco.',
-        );
-        return;
-      }
-
-      setHalfImportProgress({
-        percent: 98,
-        phaseLabel: 'A verificar sincronização final entre tabelas e storage...',
-      });
-
-      setHeroDirty(false);
-      setPracticeDirty(false);
-      setSiteContentDirty(false);
-      setEditingCategoryId(null);
-      setEditingWorkId(null);
-      setEditingJournalId(null);
-      resetCategoryForm();
-      resetWorkForm();
-      resetJournalForm();
-
-      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
-      const finalReport =
-        (await handleVerifyDatabase({ silent: true })) ?? bodyHalf2.verification;
-      if (finalReport) {
-        applyVerificationReport(finalReport);
-      }
-
-      const totalFailedUploads =
-        half1Upload.failedCount + half2Upload.failedCount;
-      const cats = bodyHalf1.categoriesWritten ?? 4;
-      const works = bodyHalf2.projectsWritten ?? 17;
-      const journal = bodyHalf2.journalWritten ?? 3;
-      const cdnPct = finalReport?.sync.syncedPercent ?? 100;
-
-      const summaryText =
-        totalFailedUploads > 0
-          ? `Envio metade a metade concluído (${cats} categorias, ${works} obras, ${journal} entradas do jornal), com ${totalFailedUploads} imagem(ns) pendente(s) no Cloudinary (${cdnPct}%).`
-          : `Envio metade a metade 100% concluído e organizado: Metade 1/2 (${cats} categorias + textos EN/PT/DE + Hero/Prática) e Metade 2/2 (${works} obras + ${journal} entradas do jornal). Storage & Banco sincronizados (${cdnPct}%).`;
-
-      setLastHalfImportSummary(summaryText);
-      setHalfImportProgress({
-        percent: 100,
-        phaseLabel: 'Envio metade a metade concluído e verificado.',
-      });
-      notify(
-        totalFailedUploads > 0 ? 'err' : 'ok',
-        totalFailedUploads > 0
-          ? `Dados gravados, mas ${totalFailedUploads} imagem(ns) falharam no Cloudinary.`
-          : 'Tudo enviado metade a metade, limpo e organizado no banco e storage.',
-      );
-    } catch (err) {
-      notify(
-        'err',
-        err instanceof Error
-          ? err.message
-          : 'Erro de rede durante o envio metade a metade.',
-      );
-    } finally {
-      setTimeout(() => setHalfImportProgress(null), 1200);
-      setImportingHalves(false);
     }
   };
 
@@ -6255,7 +5994,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
             <div className="pb-5 border-b border-black/20 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  VERIFICAÇÃO · LIMPEZA TOTAL · ENVIO METADE A METADE
+                  VERIFICAÇÃO · LIMPEZA · BANCO DE DADOS &amp; CLOUDINARY
                 </span>
                 <h2 className="mt-1 text-[30px] font-normal tracking-[-0.02em]">
                   Database Sync &amp; Storage
@@ -6264,7 +6003,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="button"
-                disabled={verifyingDb || wipingDb || importingHalves}
+                disabled={verifyingDb || wipingDb}
                 onClick={() => {
                   void handleVerifyDatabase();
                   void fetchAdminStatusAndEnquiries();
@@ -6409,7 +6148,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <button
                 type="button"
-                disabled={verifyingDb || wipingDb || importingHalves}
+                disabled={verifyingDb || wipingDb}
                 onClick={() => void handleVerifyDatabase()}
                 className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-white text-black py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
               >
@@ -6438,7 +6177,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
                     Apaga todos os registos e executa <span className="font-mono text-[12px]">DROP TABLE</span>{' '}
                     nas tabelas de conteúdo (definições, categorias, obras, jornal e mensagens) para
-                    deixar o banco completamente limpo antes de reenviar os dados organizados.
+                    deixar o banco completamente limpo.
                   </p>
                 </div>
                 <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-red-400 text-red-800 bg-red-50 shrink-0">
@@ -6458,7 +6197,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   <div className="flex flex-wrap gap-3">
                     <button
                       type="button"
-                      disabled={wipingDb || importingHalves}
+                      disabled={wipingDb}
                       onClick={() => void handleWipeDatabase()}
                       className="inline-flex items-center justify-center gap-2 border border-red-700 bg-red-700 text-white py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
                     >
@@ -6483,7 +6222,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
               ) : (
                 <button
                   type="button"
-                  disabled={wipingDb || importingHalves}
+                  disabled={wipingDb}
                   onClick={() => setConfirmWipeOpen(true)}
                   className="w-full inline-flex items-center justify-center gap-2.5 border border-red-600 bg-white text-red-700 py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
                 >
@@ -6493,66 +6232,31 @@ export function AdminPage({ onExit }: AdminPageProps) {
               )}
             </div>
 
-            {/* PASSO 03: ENVIAR TUDO METADE A METADE (LIMPO E ORGANIZADO) */}
+            {/* PASSO 03: INICIALIZAR TABELAS LIMPAS & SINCRONIZAR BANCO */}
             <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    PASSO 03 · RECONSTRUÇÃO LIMPA EM 2 METADES ATÓMICAS
+                    PASSO 03 · MODO 100% BANCO DE DADOS RELACIONAL (SEM DADOS DEMONSTRATIVOS)
                   </span>
                   <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
-                    3. Enviar Tudo Metade a Metade (Limpo e Organizado)
+                    3. Inicializar Tabelas &amp; Sincronizar Banco
                   </h3>
                   <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Recria as tabelas limpas e envia todo o conteúdo organizado em duas fases
-                    sequenciais, enviando as imagens para o Cloudinary (quando configurado) e
-                    gravando todos os textos EN/PT/DE no banco de dados.
+                    Todos os dados demonstrativos foram removidos do código. O site lê
+                    exclusivamente os registos guardados no banco relacional ({tursoCloud ? 'Turso' : 'SQLite'}) e
+                    as imagens do Cloudinary. Utilize este botão para criar tabelas limpas em falta
+                    ou validar registos existentes.
                   </p>
                 </div>
                 <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border bg-black text-white border-black shrink-0">
-                  METADE 1/2 → 2/2
+                  DB ONLY
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="border border-black/20 bg-[#fafafa] p-4 space-y-1.5">
-                  <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-black">
-                    METADE 1/2 · ESTRUTURA BASE &amp; CATEGORIAS
-                  </span>
-                  <p className="text-[13px] leading-[1.55] text-[#404040]">
-                    Cria tabelas limpas, envia imagens do Hero, Prática e Categorias e grava
-                    definições, textos completos EN/PT/DE e as 4 categorias principais.
-                  </p>
-                </div>
-                <div className="border border-black/20 bg-[#fafafa] p-4 space-y-1.5">
-                  <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-black">
-                    METADE 2/2 · OBRAS &amp; JORNAL ORGANIZADOS
-                  </span>
-                  <p className="text-[13px] leading-[1.55] text-[#404040]">
-                    Envia as restantes fotografias das obras e exposições, grava todas as 17 obras e
-                    3 entradas do jornal com traduções e valida a sincronização final.
-                  </p>
-                </div>
-              </div>
-
-              {halfImportProgress && (
-                <div className="space-y-2 border border-black/25 bg-[#fafafa] p-4">
-                  <div className="flex items-center justify-between gap-3 font-mono text-[11px] tracking-[0.08em] uppercase text-black">
-                    <span>{halfImportProgress.phaseLabel}</span>
-                    <span className="tabular-nums">{halfImportProgress.percent}%</span>
-                  </div>
-                  <div className="w-full h-2 bg-black/10 overflow-hidden">
-                    <div
-                      className="h-full bg-black transition-all duration-300"
-                      style={{ width: `${halfImportProgress.percent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {(lastHalfImportSummary || lastDbSyncSummary) && (
+              {lastDbSyncSummary && (
                 <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
-                  {lastHalfImportSummary || lastDbSyncSummary}
+                  {lastDbSyncSummary}
                 </p>
               )}
 
@@ -6561,35 +6265,19 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   DATABASE WRITE DISABLED: Configure local SQLite or Turso credentials to sync.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
-                  <button
-                    type="button"
-                    disabled={importingHalves || wipingDb}
-                    onClick={() => void handleCleanHalfByHalfImport()}
-                    className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Database className="w-4 h-4" strokeWidth={1.5} />
-                    <span>
-                      {importingHalves
-                        ? halfImportProgress?.phaseLabel ||
-                          'A ENVIAR TUDO METADE A METADE...'
-                        : 'ENVIAR TUDO METADE A METADE (LIMPO E ORGANIZADO)'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={syncingDatabase || importingHalves || wipingDb}
-                    onClick={() => void handleSyncDatabase()}
-                    title="Sincroniza e restaura apenas registos em falta sem apagar edições existentes"
-                    className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black py-4 px-5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    <span>
-                      {syncingDatabase ? 'A SINCRONIZAR...' : 'REPOR EM FALTA'}
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={syncingDatabase || wipingDb}
+                  onClick={() => void handleSyncDatabase()}
+                  className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Database className="w-4 h-4" strokeWidth={1.5} />
+                  <span>
+                    {syncingDatabase
+                      ? 'A INICIALIZAR E SINCRONIZAR...'
+                      : 'INICIALIZAR TABELAS & SINCRONIZAR BANCO'}
+                  </span>
+                </button>
               )}
             </div>
 
