@@ -552,6 +552,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const categoryFormRef = useRef<HTMLFormElement | null>(null);
   const workFormRef = useRef<HTMLFormElement | null>(null);
   const journalFormRef = useRef<HTMLFormElement | null>(null);
+  const sessionUploadedUrlsRef = useRef<Set<string>>(new Set());
 
   // Hero & Site images + SiteContent state (dirty-tracked so background refreshes never discard unsaved uploads/edits)
   const [heroDrafts, setHeroDraftsState] = useState<string[]>(liveHeroImages);
@@ -709,6 +710,44 @@ export function AdminPage({ onExit }: AdminPageProps) {
       return res;
     },
     [token, notify],
+  );
+
+  const cleanupUnusedSessionUploads = useCallback(
+    async (candidateUrls: string[]) => {
+      if (!token) return;
+      const unique = Array.from(
+        new Set(
+          candidateUrls
+            .map((u) => u.trim())
+            .filter((u) => u && sessionUploadedUrlsRef.current.has(u)),
+        ),
+      );
+      if (unique.length === 0) return;
+      for (const url of unique) {
+        sessionUploadedUrlsRef.current.delete(url);
+      }
+      try {
+        await adminFetch('/api/admin/upload/cleanup', {
+          method: 'POST',
+          body: JSON.stringify({ urls: unique.slice(0, 30) }),
+        });
+      } catch {
+        // Silent background cleanup — DB-active URLs are always protected on server
+      }
+    },
+    [token, adminFetch],
+  );
+
+  const discardReplacedSessionUrl = useCallback(
+    (oldUrl: string | undefined, nextUrl?: string) => {
+      const trimmedOld = (oldUrl ?? '').trim();
+      const trimmedNext = (nextUrl ?? '').trim();
+      if (!trimmedOld || trimmedOld === trimmedNext) return;
+      if (sessionUploadedUrlsRef.current.has(trimmedOld)) {
+        void cleanupUnusedSessionUploads([trimmedOld]);
+      }
+    },
+    [cleanupUnusedSessionUploads],
   );
 
   const refreshAdminStatus = useCallback(async () => {
@@ -882,6 +921,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
           return null;
         }
 
+        sessionUploadedUrlsRef.current.add(verifyBody.url);
         if (!options?.silent) {
           notify('ok', 'Image uploaded to Cloudinary.');
         }
@@ -1014,16 +1054,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
 
     const validHeroImages = heroDrafts.map((u) => u.trim()).filter(Boolean);
-    if (validHeroImages.length === 0) {
-      notify('err', 'At least one Hero slideshow image is required.');
-      return;
-    }
-
     const trimmedPractice = practiceDraft.trim();
-    if (!trimmedPractice && livePracticeImage.trim()) {
-      notify('err', 'Practice section photograph cannot be empty.');
-      return;
-    }
 
     setHeroSaving(true);
     try {
@@ -1032,19 +1063,36 @@ export function AdminPage({ onExit }: AdminPageProps) {
         body: JSON.stringify({
           heroImage: validHeroImages[0] ?? '',
           heroImages: validHeroImages,
-          ...(trimmedPractice ? { practiceImage: trimmedPractice } : {}),
+          allowEmptyHero: validHeroImages.length === 0,
+          practiceImage: trimmedPractice,
+          allowEmptyPractice: trimmedPractice === '',
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        cloudinaryDeleted?: number;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to update site images.');
         return;
       }
+      for (const savedUrl of validHeroImages) {
+        sessionUploadedUrlsRef.current.delete(savedUrl);
+      }
+      if (trimmedPractice) {
+        sessionUploadedUrlsRef.current.delete(trimmedPractice);
+      }
+      await refreshPortfolio();
       setHeroDirty(false);
       setPracticeDirty(false);
-      await refreshPortfolio();
       await refreshAdminStatus();
-      notify('ok', 'Hero slideshow and studio images saved to database.');
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
+      notify(
+        'ok',
+        deletedCount > 0
+          ? `Site images saved to DB (${deletedCount} old photo${deletedCount === 1 ? '' : 's'} removed from Cloudinary).`
+          : 'Hero slideshow and studio images saved to database.',
+      );
     } catch {
       notify('err', 'Network error saving site images.');
     } finally {
@@ -1088,8 +1136,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
         notify('err', body.error || 'Unable to update studio texts & biography.');
         return;
       }
-      setSiteContentDirty(false);
       await refreshPortfolio();
+      setSiteContentDirty(false);
       await refreshAdminStatus();
       notify('ok', 'Studio copy, disciplines, biography, and contact saved to database.');
     } catch {
@@ -1134,6 +1182,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
   };
 
   const resetCategoryForm = () => {
+    if (categoryDraft.image) {
+      void cleanupUnusedSessionUploads([categoryDraft.image]);
+    }
     setEditingCategoryId(null);
     setCategoryLang('en');
     const nextCode = String(categories.length + 1).padStart(2, '0');
@@ -1191,15 +1242,27 @@ export function AdminPage({ onExit }: AdminPageProps) {
               : undefined,
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        cloudinaryDeleted?: number;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to save category.');
         return;
       }
+      sessionUploadedUrlsRef.current.delete(categoryDraft.image.trim());
       await refreshPortfolio();
       await refreshAdminStatus();
       resetCategoryForm();
-      notify('ok', isEdit ? 'Category updated (EN / PT / DE).' : 'Category created (EN / PT / DE).');
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
+      notify(
+        'ok',
+        isEdit
+          ? deletedCount > 0
+            ? `Category updated (${deletedCount} old photo removed from Cloudinary).`
+            : 'Category updated (EN / PT / DE).'
+          : 'Category created (EN / PT / DE).',
+      );
     } catch {
       notify('err', 'Network error saving category.');
     } finally {
@@ -1219,6 +1282,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
         error?: string;
         reassignedCount?: number;
         reassignedTo?: string | null;
+        cloudinaryDeleted?: number;
       };
       if (!res.ok) {
         notify('err', body.error || 'Unable to delete category.');
@@ -1232,11 +1296,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
       await refreshPortfolio();
       await refreshAdminStatus();
       const movedCount = Number(body.reassignedCount || 0);
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
+      const cloudinarySuffix =
+        deletedCount > 0
+          ? ` (${deletedCount} photo${deletedCount === 1 ? '' : 's'} removed from Cloudinary)`
+          : '';
       notify(
         'ok',
         movedCount > 0 && body.reassignedTo
-          ? `Category deleted (moved ${movedCount} work${movedCount === 1 ? '' : 's'} to ${body.reassignedTo}).`
-          : 'Category deleted.',
+          ? `Category deleted (moved ${movedCount} work${movedCount === 1 ? '' : 's'} to ${body.reassignedTo})${cloudinarySuffix}.`
+          : `Category deleted${cloudinarySuffix}.`,
       );
     } catch {
       notify('err', 'Network error deleting category.');
@@ -1312,6 +1381,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
   };
 
   const resetWorkForm = () => {
+    const candidateUrls = [workDraft.image, ...(workDraft.gallery ?? [])].filter(
+      Boolean,
+    );
+    if (candidateUrls.length > 0) {
+      void cleanupUnusedSessionUploads(candidateUrls);
+    }
     setEditingWorkId(null);
     setWorkLang('en');
     const nextFloor = String(projects.length + 1).padStart(2, '0');
@@ -1387,15 +1462,30 @@ export function AdminPage({ onExit }: AdminPageProps) {
         method: isEdit ? 'PUT' : 'POST',
         body: JSON.stringify(payload),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        cloudinaryDeleted?: number;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to save artwork.');
         return;
       }
+      sessionUploadedUrlsRef.current.delete(workDraft.image.trim());
+      for (const galleryUrl of cleanedGallery) {
+        sessionUploadedUrlsRef.current.delete(galleryUrl);
+      }
       await refreshPortfolio();
       await refreshAdminStatus();
       resetWorkForm();
-      notify('ok', isEdit ? 'Artwork updated (EN / PT / DE).' : 'Artwork published (EN / PT / DE).');
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
+      notify(
+        'ok',
+        isEdit
+          ? deletedCount > 0
+            ? `Artwork updated (${deletedCount} old photo${deletedCount === 1 ? '' : 's'} removed from Cloudinary).`
+            : 'Artwork updated (EN / PT / DE).'
+          : 'Artwork published (EN / PT / DE).',
+      );
     } catch {
       notify('err', 'Network error saving artwork.');
     } finally {
@@ -1411,7 +1501,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
         `/api/admin/projects/${encodeURIComponent(id)}`,
         { method: 'DELETE' },
       );
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        cloudinaryDeleted?: number;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to delete artwork.');
         if (res.status === 404) {
@@ -1423,7 +1516,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
       if (editingWorkId === id) resetWorkForm();
       await refreshPortfolio();
       await refreshAdminStatus();
-      notify('ok', 'Artwork removed.');
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
+      notify(
+        'ok',
+        deletedCount > 0
+          ? `Artwork removed (${deletedCount} photo${deletedCount === 1 ? '' : 's'} deleted from Cloudinary).`
+          : 'Artwork removed.',
+      );
     } catch {
       notify('err', 'Network error deleting artwork.');
     } finally {
@@ -1497,6 +1596,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
   };
 
   const resetJournalForm = () => {
+    const candidateUrls = [
+      journalDraft.image,
+      ...(journalDraft.gallery ?? []),
+    ].filter(Boolean);
+    if (candidateUrls.length > 0) {
+      void cleanupUnusedSessionUploads(candidateUrls);
+    }
     setEditingJournalId(null);
     setJournalLang('en');
     setJournalDraft({ ...EMPTY_JOURNAL, translations: {} });
@@ -1590,18 +1696,28 @@ export function AdminPage({ onExit }: AdminPageProps) {
         method: isEdit ? 'PUT' : 'POST',
         body: JSON.stringify(payload),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        cloudinaryDeleted?: number;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to save journal entry.');
         return;
       }
+      sessionUploadedUrlsRef.current.delete(journalDraft.image.trim());
+      for (const galleryUrl of cleanedGallery) {
+        sessionUploadedUrlsRef.current.delete(galleryUrl);
+      }
       await refreshPortfolio();
       await refreshAdminStatus();
       resetJournalForm();
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
       notify(
         'ok',
         isEdit
-          ? 'Journal entry updated (EN / PT / DE).'
+          ? deletedCount > 0
+            ? `Journal entry updated (${deletedCount} old photo${deletedCount === 1 ? '' : 's'} removed from Cloudinary).`
+            : 'Journal entry updated (EN / PT / DE).'
           : 'Journal entry published (EN / PT / DE).',
       );
     } catch {
@@ -1619,7 +1735,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
         `/api/admin/journal/${encodeURIComponent(id)}`,
         { method: 'DELETE' },
       );
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        cloudinaryDeleted?: number;
+      };
       if (!res.ok) {
         notify('err', body.error || 'Unable to delete journal entry.');
         if (res.status === 404) {
@@ -1631,7 +1750,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
       if (editingJournalId === id) resetJournalForm();
       await refreshPortfolio();
       await refreshAdminStatus();
-      notify('ok', 'Journal entry deleted.');
+      const deletedCount = Number(body.cloudinaryDeleted || 0);
+      notify(
+        'ok',
+        deletedCount > 0
+          ? `Journal entry deleted (${deletedCount} photo${deletedCount === 1 ? '' : 's'} removed from Cloudinary).`
+          : 'Journal entry deleted.',
+      );
     } catch {
       notify('err', 'Network error deleting journal entry.');
     } finally {
@@ -2922,9 +3047,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                setHeroDrafts((prev) => prev.filter((_, i) => i !== idx))
-                              }
+                              onClick={() => {
+                                discardReplacedSessionUrl(slideUrl);
+                                setHeroDrafts((prev) => prev.filter((_, i) => i !== idx));
+                              }}
                               aria-label={`Remove slide ${idx + 1}`}
                               className="p-1.5 border border-black/20 bg-white text-red-700 hover:border-red-700 cursor-pointer"
                             >
@@ -2935,13 +3061,14 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         <ImageField
                           label={`SLIDE ${String(idx + 1).padStart(2, '0')} IMAGE`}
                           value={slideUrl}
-                          onChange={(val) =>
+                          onChange={(val) => {
+                            discardReplacedSessionUrl(slideUrl, val);
                             setHeroDrafts((prev) => {
                               const next = [...prev];
                               next[idx] = val;
                               return next;
-                            })
-                          }
+                            });
+                          }}
                           onUploadFile={handleUploadImage}
                           cloudinaryConfigured={cloudinaryConfigured}
                           previewAspect="aspect-[16/10]"
@@ -2955,12 +3082,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-black/15">
                 <ImageField
-                  label="PRACTICE SECTION PHOTOGRAPH *"
+                  label="PRACTICE SECTION PHOTOGRAPH (OPTIONAL)"
                   value={practiceDraft}
-                  onChange={setPracticeDraft}
+                  onChange={(val) => {
+                    discardReplacedSessionUrl(practiceDraft, val);
+                    setPracticeDraft(val);
+                  }}
                   onUploadFile={handleUploadImage}
                   cloudinaryConfigured={cloudinaryConfigured}
                   previewAspect="aspect-[4/4]"
+                  allowClear
                 />
                 <div className="border border-black/15 bg-[#fafafa] p-5 flex flex-col justify-between gap-4">
                   <div className="space-y-2">
@@ -2985,6 +3116,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    void cleanupUnusedSessionUploads([...heroDrafts, practiceDraft]);
                     setHeroDraftsState(liveHeroImages);
                     setHeroDirty(false);
                     setPracticeDraftState(livePracticeImage);
@@ -4013,9 +4145,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     : 'CATEGORY VERTICAL THUMBNAIL (3:4) *'
                 }
                 value={categoryDraft.image}
-                onChange={(url) =>
-                  setCategoryDraft((d) => ({ ...d, image: url }))
-                }
+                onChange={(url) => {
+                  discardReplacedSessionUrl(categoryDraft.image, url);
+                  setCategoryDraft((d) => ({ ...d, image: url }));
+                }}
                 onUploadFile={handleUploadImage}
                 cloudinaryConfigured={cloudinaryConfigured}
                 previewAspect={
@@ -4595,9 +4728,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     : 'PRIMARY / INITIAL ARTWORK PHOTO (HORIZONTAL 16:10) *'
                 }
                 value={workDraft.image}
-                onChange={(url) =>
-                  setWorkDraft((d) => ({ ...d, image: url }))
-                }
+                onChange={(url) => {
+                  discardReplacedSessionUrl(workDraft.image, url);
+                  setWorkDraft((d) => ({ ...d, image: url }));
+                }}
                 onUploadFile={handleUploadImage}
                 cloudinaryConfigured={cloudinaryConfigured}
                 previewAspect={
@@ -4737,12 +4871,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                discardReplacedSessionUrl(imgUrl);
                                 setWorkDraft((d) => ({
                                   ...d,
                                   gallery: d.gallery.filter((_, i) => i !== idx),
-                                }))
-                              }
+                                }));
+                              }}
                               aria-label={`Remove gallery photo ${idx + 1}`}
                               className="p-1 border border-black/20 bg-white text-red-700 hover:border-red-700 cursor-pointer"
                             >
@@ -4753,13 +4888,14 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         <ImageField
                           label={`GALLERY PHOTO ${String(idx + 1).padStart(2, '0')}`}
                           value={imgUrl}
-                          onChange={(url) =>
+                          onChange={(url) => {
+                            discardReplacedSessionUrl(imgUrl, url);
                             setWorkDraft((d) => {
                               const next = [...d.gallery];
                               next[idx] = url;
                               return { ...d, gallery: next };
-                            })
-                          }
+                            });
+                          }}
                           onUploadFile={handleUploadImage}
                           cloudinaryConfigured={cloudinaryConfigured}
                           previewAspect="aspect-[4/3]"
@@ -5252,9 +5388,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
               <ImageField
                 label="COVER PHOTOGRAPH *"
                 value={journalDraft.image}
-                onChange={(url) =>
-                  setJournalDraft((d) => ({ ...d, image: url }))
-                }
+                onChange={(url) => {
+                  discardReplacedSessionUrl(journalDraft.image, url);
+                  setJournalDraft((d) => ({ ...d, image: url }));
+                }}
                 onUploadFile={handleUploadImage}
                 cloudinaryConfigured={cloudinaryConfigured}
               />
@@ -5340,14 +5477,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                discardReplacedSessionUrl(imgUrl);
                                 setJournalDraft((d) => ({
                                   ...d,
                                   gallery: (d.gallery ?? []).filter(
                                     (_, i) => i !== idx,
                                   ),
-                                }))
-                              }
+                                }));
+                              }}
                               aria-label={`Remove journal photo ${idx + 2}`}
                               className="p-1 border border-black/20 bg-white text-red-700 hover:border-red-700 cursor-pointer"
                             >
@@ -5358,13 +5496,14 @@ export function AdminPage({ onExit }: AdminPageProps) {
                         <ImageField
                           label={`ADDITIONAL PHOTO ${String(idx + 1).padStart(2, '0')}`}
                           value={imgUrl}
-                          onChange={(url) =>
+                          onChange={(url) => {
+                            discardReplacedSessionUrl(imgUrl, url);
                             setJournalDraft((d) => {
                               const next = [...(d.gallery ?? [])];
                               next[idx] = url;
                               return { ...d, gallery: next };
-                            })
-                          }
+                            });
+                          }}
                           onUploadFile={handleUploadImage}
                           cloudinaryConfigured={cloudinaryConfigured}
                           previewAspect="aspect-[4/3]"

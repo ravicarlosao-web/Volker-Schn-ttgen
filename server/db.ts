@@ -817,7 +817,7 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
   const heroImage =
     heroImages[0] ||
     singleHeroSetting ||
-    (staticCodePurged ? '' : HERO_IMAGE);
+    (staticCodePurged || heroIsUserManaged ? '' : HERO_IMAGE);
   const practiceImage =
     settingsMap.get('practice_image') ?? (staticCodePurged ? '' : PRACTICE_IMAGE);
   const modelImage =
@@ -1924,6 +1924,49 @@ export async function categoryExists(id: string): Promise<boolean> {
   return res.rows.length > 0;
 }
 
+export async function getCategoryImageUrls(id: string): Promise<string[]> {
+  await initDatabase();
+  const db = getDb();
+  const res = await db.execute({
+    sql: 'SELECT image FROM portfolio_categories WHERE id = ? LIMIT 1',
+    args: [id],
+  });
+  if (res.rows.length === 0) return [];
+  const img = String(res.rows[0].image ?? '').trim();
+  return img ? [img] : [];
+}
+
+export async function getSiteImageUrls(): Promise<string[]> {
+  await initDatabase();
+  const db = getDb();
+  const res = await db.execute(
+    `SELECT key, value FROM site_settings WHERE key IN ('hero_image', 'hero_images', 'practice_image', 'model_image')`,
+  );
+  const urls = new Set<string>();
+  for (const r of res.rows) {
+    const key = String(r.key ?? '');
+    const value = String(r.value ?? '').trim();
+    if (!value) continue;
+    if (key === 'hero_images') {
+      try {
+        const parsed = JSON.parse(value) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === 'string' && item.trim()) {
+              urls.add(item.trim());
+            }
+          }
+        }
+      } catch {
+        // ignore invalid json
+      }
+    } else {
+      urls.add(value);
+    }
+  }
+  return Array.from(urls);
+}
+
 export async function removeCategory(id: string): Promise<{
   deleted: boolean;
   reassignedCount: number;
@@ -1988,6 +2031,32 @@ export async function projectExists(id: string): Promise<boolean> {
     args: [id],
   });
   return res.rows.length > 0;
+}
+
+export async function getProjectImageUrls(id: string): Promise<string[]> {
+  await initDatabase();
+  const db = getDb();
+  const res = await db.execute({
+    sql: 'SELECT image, gallery_json FROM projects WHERE id = ? LIMIT 1',
+    args: [id],
+  });
+  if (res.rows.length === 0) return [];
+  const urls = new Set<string>();
+  const cover = String(res.rows[0].image ?? '').trim();
+  if (cover) urls.add(cover);
+  try {
+    const parsed = JSON.parse(String(res.rows[0].gallery_json ?? '[]')) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === 'string' && item.trim()) {
+          urls.add(item.trim());
+        }
+      }
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return Array.from(urls);
 }
 
 export async function saveProject(project: ProjectItem): Promise<void> {
@@ -2076,6 +2145,32 @@ export async function journalEntryExists(id: string): Promise<boolean> {
     args: [id],
   });
   return res.rows.length > 0;
+}
+
+export async function getJournalImageUrls(id: string): Promise<string[]> {
+  await initDatabase();
+  const db = getDb();
+  const res = await db.execute({
+    sql: 'SELECT image, gallery_json FROM journal_entries WHERE id = ? LIMIT 1',
+    args: [id],
+  });
+  if (res.rows.length === 0) return [];
+  const urls = new Set<string>();
+  const cover = String(res.rows[0].image ?? '').trim();
+  if (cover) urls.add(cover);
+  try {
+    const parsed = JSON.parse(String(res.rows[0].gallery_json ?? '[]')) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === 'string' && item.trim()) {
+          urls.add(item.trim());
+        }
+      }
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return Array.from(urls);
 }
 
 export async function saveJournalEntry(entry: JournalEntry): Promise<void> {

@@ -18,6 +18,7 @@ import {
 } from './server/auth.ts';
 import {
   createSignedCloudinaryUpload,
+  deleteCloudinaryAssets,
   isCloudinaryConfigured,
   isTrustedCloudinaryUrl,
   uploadBufferToCloudinary,
@@ -27,7 +28,11 @@ import {
   claimInitialAdminHash,
   DatabaseNotConfiguredError,
   getAdminCredentialHash,
+  getCategoryImageUrls,
+  getJournalImageUrls,
+  getProjectImageUrls,
   getPublicPortfolio,
+  getSiteImageUrls,
   getStaticSeedSummary,
   initDatabase,
   insertEnquiry,
@@ -184,6 +189,7 @@ app.get('/api/health', async (_req, res) => {
 
 app.get('/api/portfolio', async (_req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const data = await getPublicPortfolio();
     res.json(data);
   } catch (err) {
@@ -375,6 +381,50 @@ function collectPortfolioImageUrls(
     }
   }
   return Array.from(urls);
+}
+
+/**
+ * Deletes Cloudinary images that were replaced or removed, ONLY if they are no longer
+ * referenced anywhere else in the database.
+ */
+async function cleanupOrphanedCloudinaryUrls(candidateUrls: string[]): Promise<{
+  deleted: number;
+  failed: number;
+}> {
+  if (!isCloudinaryConfigured() || candidateUrls.length === 0) {
+    return { deleted: 0, failed: 0 };
+  }
+
+  const uniqueCandidates = Array.from(
+    new Set(
+      candidateUrls
+        .map((u) => u.trim())
+        .filter((u) => isTrustedCloudinaryUrl(u)),
+    ),
+  );
+  if (uniqueCandidates.length === 0) {
+    return { deleted: 0, failed: 0 };
+  }
+
+  let stillInUse = new Set<string>();
+  try {
+    const activePortfolio = await getPublicPortfolio();
+    stillInUse = new Set(collectPortfolioImageUrls(activePortfolio));
+    if (activePortfolio.modelImage) {
+      stillInUse.add(activePortfolio.modelImage);
+    }
+  } catch {
+    // If we cannot verify live references safely, abort deletion rather than risking live images
+    return { deleted: 0, failed: 0 };
+  }
+
+  const trulyOrphaned = uniqueCandidates.filter((u) => !stillInUse.has(u));
+  if (trulyOrphaned.length === 0) {
+    return { deleted: 0, failed: 0 };
+  }
+
+  const result = await deleteCloudinaryAssets(trulyOrphaned);
+  return { deleted: result.deleted, failed: result.failed };
 }
 
 function computeCloudSyncStats(
@@ -817,6 +867,23 @@ app.post('/api/admin/upload/verify', requireAdmin, (req, res) => {
   });
 });
 
+// Safe cleanup for discarded unsaved draft uploads (never deletes URLs still saved in DB)
+app.post('/api/admin/upload/cleanup', requireAdmin, async (req, res) => {
+  if (!isCloudinaryConfigured()) {
+    res.json({ ok: true, deleted: 0 });
+    return;
+  }
+
+  const rawList = Array.isArray(req.body?.urls) ? req.body.urls : [];
+  const candidateUrls = rawList
+    .slice(0, 30)
+    .map((u: unknown) => cleanString(u, 1200))
+    .filter((u: string) => isTrustedCloudinaryUrl(u));
+
+  const result = await cleanupOrphanedCloudinaryUrls(candidateUrls);
+  res.json({ ok: true, deleted: result.deleted, failed: result.failed });
+});
+
 app.put('/api/admin/hero', requireAdmin, async (req, res) => {
   if (!ensureDatabaseAvailable(res)) return;
   try {
@@ -873,6 +940,8 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
       return;
     }
 
+    const previousUrls = await getSiteImageUrls();
+
     await updateHeroImagesSetting(heroImages);
     if (hasPracticeField) {
       await updateSiteImageSetting('practice_image', practiceImage);
@@ -880,12 +949,20 @@ app.put('/api/admin/hero', requireAdmin, async (req, res) => {
     if (hasModelField) {
       await updateSiteImageSetting('model_image', modelImage);
     }
+
+    const nextActiveSet = new Set<string>(heroImages);
+    if (hasPracticeField && practiceImage) nextActiveSet.add(practiceImage);
+    if (hasModelField && modelImage) nextActiveSet.add(modelImage);
+    const removedUrls = previousUrls.filter((u) => !nextActiveSet.has(u));
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(removedUrls);
+
     res.json({
       ok: true,
       heroImage: heroImages[0] || '',
       heroImages,
       ...(hasPracticeField ? { practiceImage } : {}),
       ...(hasModelField ? { modelImage } : {}),
+      cloudinaryDeleted: cloudinaryCleanup.deleted,
     });
   } catch (err) {
     handleRouteError(res, err, 'Unable to update Hero images.');
@@ -992,6 +1069,8 @@ async function handleUpdateCategory(req: Request, res: Response) {
       return;
     }
 
+    const previousUrls = await getCategoryImageUrls(id);
+
     const item = {
       id,
       code,
@@ -1003,7 +1082,14 @@ async function handleUpdateCategory(req: Request, res: Response) {
       ...(translations ? { translations } : {}),
     };
     await saveCategory(item);
-    res.json(item);
+
+    const removedUrls = previousUrls.filter((u) => u !== image);
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(removedUrls);
+
+    res.json({
+      ...item,
+      cloudinaryDeleted: cloudinaryCleanup.deleted,
+    });
   } catch (err) {
     handleRouteError(res, err, 'Unable to update category.');
   }
@@ -1017,6 +1103,7 @@ async function handleDeleteCategoryRoute(req: Request, res: Response) {
       res.status(400).json({ error: 'Category id is required.' });
       return;
     }
+    const previousUrls = await getCategoryImageUrls(id);
     const result = await removeCategory(id);
     if (result.reason === 'LAST_CATEGORY') {
       res.status(409).json({
@@ -1028,10 +1115,12 @@ async function handleDeleteCategoryRoute(req: Request, res: Response) {
       res.status(404).json({ error: 'Category not found in database.' });
       return;
     }
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(previousUrls);
     res.json({
       ok: true,
       reassignedCount: result.reassignedCount,
       reassignedTo: result.reassignedTo,
+      cloudinaryDeleted: cloudinaryCleanup.deleted,
     });
   } catch (err) {
     handleRouteError(res, err, 'Unable to delete category.');
@@ -1190,6 +1279,8 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       return;
     }
 
+    const previousUrls = await getProjectImageUrls(id);
+
     const rawGallery = Array.isArray(req.body?.gallery)
       ? (req.body.gallery as unknown[])
           .map((u) => cleanString(u, 1200))
@@ -1231,13 +1322,13 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       id,
       floor: floor || '01',
       title,
-      location: location || 'PORTUGAL',
+      location,
       year: year || '2025',
       typology,
       portfolioCategory: portfolioCategory || 'STONE',
-      categoryLine: categoryLine || `${typology} · ${portfolioCategory}`,
-      medium: medium || typology,
-      context: context || location,
+      categoryLine,
+      medium,
+      context,
       lead,
       image,
       imageOrientation,
@@ -1248,7 +1339,15 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     };
 
     await saveProject(item);
-    res.json(item);
+
+    const nextSet = new Set<string>([image, ...gallery]);
+    const removedUrls = previousUrls.filter((u) => !nextSet.has(u));
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(removedUrls);
+
+    res.json({
+      ...item,
+      cloudinaryDeleted: cloudinaryCleanup.deleted,
+    });
   } catch (err) {
     handleRouteError(res, err, 'Unable to update work.');
   }
@@ -1262,12 +1361,14 @@ app.delete('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'Work id is required.' });
       return;
     }
+    const previousUrls = await getProjectImageUrls(id);
     const deleted = await removeProject(id);
     if (!deleted) {
       res.status(404).json({ error: 'Work not found in database.' });
       return;
     }
-    res.json({ ok: true });
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(previousUrls);
+    res.json({ ok: true, cloudinaryDeleted: cloudinaryCleanup.deleted });
   } catch (err) {
     handleRouteError(res, err, 'Unable to delete work.');
   }
@@ -1414,6 +1515,7 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
       return;
     }
 
+    const previousUrls = await getJournalImageUrls(id);
     const translations = sanitizeJournalTranslations(req.body?.translations);
 
     const item = {
@@ -1439,7 +1541,15 @@ app.put('/api/admin/journal/:id', requireAdmin, async (req, res) => {
     };
 
     await saveJournalEntry(item);
-    res.json(item);
+
+    const nextSet = new Set<string>([image, ...rawGallery]);
+    const removedUrls = previousUrls.filter((u) => !nextSet.has(u));
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(removedUrls);
+
+    res.json({
+      ...item,
+      cloudinaryDeleted: cloudinaryCleanup.deleted,
+    });
   } catch (err) {
     handleRouteError(res, err, 'Unable to update journal entry.');
   }
@@ -1453,12 +1563,14 @@ app.delete('/api/admin/journal/:id', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'Entry id is required.' });
       return;
     }
+    const previousUrls = await getJournalImageUrls(id);
     const deleted = await removeJournalEntry(id);
     if (!deleted) {
       res.status(404).json({ error: 'Journal entry not found in database.' });
       return;
     }
-    res.json({ ok: true });
+    const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(previousUrls);
+    res.json({ ok: true, cloudinaryDeleted: cloudinaryCleanup.deleted });
   } catch (err) {
     handleRouteError(res, err, 'Unable to delete journal entry.');
   }

@@ -128,3 +128,139 @@ export async function uploadBufferToCloudinary(
     stream.end(buffer);
   });
 }
+
+/**
+ * Extracts the Cloudinary public_id from a trusted Cloudinary delivery URL
+ * belonging strictly to this studio's configured cloud name and folder.
+ */
+export function extractCloudinaryPublicId(rawUrl: string): string | null {
+  if (!isTrustedCloudinaryUrl(rawUrl)) return null;
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  if (!cloudName) return null;
+
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const prefix = `/${cloudName}/image/upload/`;
+    const pathnameLower = parsed.pathname.toLowerCase();
+    if (!pathnameLower.startsWith(prefix.toLowerCase())) {
+      return null;
+    }
+
+    const remainder = parsed.pathname.slice(prefix.length);
+    const segments = remainder.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+
+    // Locate studio folder or version segment (v1234567890) so delivery transforms are skipped cleanly
+    let startIdx = 0;
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = decodeURIComponent(segments[i]);
+      if (seg === CLOUDINARY_FOLDER) {
+        startIdx = i;
+        break;
+      }
+      if (/^v\d+$/.test(seg) && i + 1 < segments.length) {
+        startIdx = i + 1;
+        break;
+      }
+    }
+
+    const assetSegments = segments
+      .slice(startIdx)
+      .map((s) => decodeURIComponent(s));
+    if (assetSegments.length === 0) return null;
+
+    // Strip extension from the final segment
+    const lastIdx = assetSegments.length - 1;
+    assetSegments[lastIdx] = assetSegments[lastIdx].replace(
+      /\.(jpe?g|png|webp|gif|avif|svg)$/i,
+      '',
+    );
+
+    const publicId = assetSegments.join('/').trim();
+    if (!publicId || publicId.includes('..')) return null;
+
+    // Confine deletions strictly to this studio's Cloudinary folder
+    if (!publicId.startsWith(`${CLOUDINARY_FOLDER}/`)) {
+      return null;
+    }
+
+    return publicId;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deletes removed or replaced assets from Cloudinary by their delivery URLs.
+ * Silently ignores non-Cloudinary URLs and never throws if Cloudinary cleanup fails transiently.
+ */
+export async function deleteCloudinaryAssets(urls: string[]): Promise<{
+  deleted: number;
+  failed: number;
+  deletedIds: string[];
+}> {
+  if (!isCloudinaryConfigured() || urls.length === 0) {
+    return { deleted: 0, failed: 0, deletedIds: [] };
+  }
+
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  if (!cloudName || !apiKey || !apiSecret) {
+    return { deleted: 0, failed: 0, deletedIds: [] };
+  }
+
+  const publicIds = Array.from(
+    new Set(
+      urls
+        .map((u) => extractCloudinaryPublicId(u))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+
+  if (publicIds.length === 0) {
+    return { deleted: 0, failed: 0, deletedIds: [] };
+  }
+
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
+
+  let deleted = 0;
+  let failed = 0;
+  const deletedIds: string[] = [];
+
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < publicIds.length; i += BATCH_SIZE) {
+    const batch = publicIds.slice(i, i + BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map(async (publicId) => {
+        try {
+          const res = (await cloudinary.uploader.destroy(publicId, {
+            resource_type: 'image',
+            invalidate: true,
+          })) as { result?: string };
+          if (res?.result === 'ok' || res?.result === 'not found') {
+            return { publicId, ok: true };
+          }
+          return { publicId, ok: false };
+        } catch {
+          return { publicId, ok: false };
+        }
+      }),
+    );
+    for (const r of results) {
+      if (r.ok) {
+        deleted += 1;
+        deletedIds.push(r.publicId);
+      } else {
+        failed += 1;
+      }
+    }
+  }
+
+  return { deleted, failed, deletedIds };
+}
