@@ -108,10 +108,7 @@ export function ElevatorSidebar({
           </div>
 
           <div className="flex flex-col items-center">
-            <span className="font-mono text-[9px] tracking-[0.14em] uppercase text-[#666666]">
-              {t.elevation}
-            </span>
-            <span className="mt-1 font-mono text-[11px] tracking-[0.06em] text-black tabular-nums">
+            <span className="font-mono text-[11px] tracking-[0.06em] text-black tabular-nums">
               {currentFloor.elevation}
             </span>
           </div>
