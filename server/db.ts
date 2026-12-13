@@ -561,6 +561,16 @@ export async function initDatabase(): Promise<void> {
   await initPromise;
 }
 
+async function ensureTablesForWrite(): Promise<void> {
+  await initDatabase();
+  const db = getDb();
+  if (await isDatabaseWipedFlag(db)) {
+    await setDatabaseWipedFlag(db, false);
+    await createSchemaTables(db);
+    initPromise = Promise.resolve();
+  }
+}
+
 export interface PortfolioDataMeta {
   source: 'turso' | 'sqlite' | 'memory';
   dbConnected: boolean;
@@ -610,7 +620,7 @@ function parsePortfolioRows(
     }
   }
 
-  const staticCodePurged = settingsMap.get('static_code_purged') === '1';
+  const staticCodePurged = settingsMap.get('static_code_purged') !== '0';
 
   let heroImages: string[] = [];
   const rawHeroSlides = settingsMap.get('hero_images');
@@ -1081,16 +1091,25 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
     journalRes.rows as Array<Record<string, unknown>>,
   );
 
-  // Self-heal wipe flag if live content exists in Turso (e.g. inserted externally or via another serverless worker)
-  if (
+  const hasLiveDbContent =
     parsed.categories.length > 0 ||
     parsed.projects.length > 0 ||
     parsed.journalEntries.length > 0 ||
-    parsed.heroImages.length > 0
-  ) {
+    parsed.heroImages.length > 0 ||
+    Boolean(parsed.siteContent.heroWordmark?.trim());
+
+  // Self-heal wipe flag & automatically promote DB records so public frontend requires zero manual sync
+  if (hasLiveDbContent) {
     if (await isDatabaseWipedFlag(db)) {
       await setDatabaseWipedFlag(db, false);
     }
+    const hasPurgedFlag = (settingsRes.rows as Array<Record<string, unknown>>).some(
+      (r) => r.key === 'static_code_purged' && r.value === '1',
+    );
+    if (!hasPurgedFlag) {
+      await promoteSurvivingDatabaseRecords();
+    }
+    parsed.staticCodePurged = true;
   }
 
   return {
@@ -1110,7 +1129,7 @@ export async function updateSiteImageSetting(
   url: string,
   options?: { markStatic?: boolean },
 ): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const nowIso = new Date().toISOString();
   const staticVal = options?.markStatic ? '1' : '0';
@@ -1149,7 +1168,7 @@ export async function updateSiteContentSetting(
   content: SiteContent,
   options?: { markStatic?: boolean },
 ): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const nowIso = new Date().toISOString();
   const staticVal = options?.markStatic ? '1' : '0';
@@ -1989,7 +2008,7 @@ export async function saveCategory(
   category: PortfolioCategoryItem,
   sortOrder?: number,
 ): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const existing = await db.execute({
     sql: 'SELECT sort_order FROM portfolio_categories WHERE id = ?',
@@ -2181,7 +2200,7 @@ export async function getProjectImageUrls(id: string): Promise<string[]> {
 }
 
 export async function saveProject(project: ProjectItem): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const existing = await db.execute({
     sql: 'SELECT sort_order FROM projects WHERE id = ?',
@@ -2295,7 +2314,7 @@ export async function getJournalImageUrls(id: string): Promise<string[]> {
 }
 
 export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const existing = await db.execute({
     sql: 'SELECT sort_order FROM journal_entries WHERE id = ?',
@@ -2383,7 +2402,7 @@ export async function insertEnquiry(data: {
   scope: string;
   message: string;
 }): Promise<EnquiryItem> {
-  await initDatabase();
+  await ensureTablesForWrite();
   const db = getDb();
   const record: EnquiryItem = {
     id: crypto.randomUUID(),

@@ -5,13 +5,11 @@ import {
   ArrowUp,
   ArrowUpRight,
   Check,
-  CloudUpload,
   Database,
   ImagePlus,
   Lock,
   LogOut,
   Plus,
-  RefreshCw,
   Trash2,
   Upload,
   X,
@@ -46,8 +44,7 @@ type AdminTab =
   | 'categories'
   | 'works'
   | 'journal'
-  | 'enquiries'
-  | 'sync';
+  | 'enquiries';
 
 interface AuthStatusResponse {
   adminEnabled?: boolean;
@@ -71,51 +68,11 @@ interface AdminStorageCounts {
   journal: number;
 }
 
-interface StaticSeedSummary {
-  staticCodePurged: boolean;
-  categoriesStaticCount: number;
-  projectsStaticCount: number;
-  journalStaticCount: number;
-  siteSettingsStaticCount: number;
-  totalStaticRecords: number;
-}
-
 interface AdminStorageState {
-  tursoCloud: boolean;
   persistenceEnabled: boolean;
   cloudinaryConfigured: boolean;
-  staticCodePurged: boolean;
-  staticSeedSummary: StaticSeedSummary;
   sync: AdminSyncStats;
   counts: AdminStorageCounts;
-}
-
-interface DatabaseTableEntry {
-  name: string;
-  exists: boolean;
-  rowCount: number;
-}
-
-interface DatabaseVerificationReport {
-  ok: boolean;
-  status: 'SYNCHRONIZED' | 'PARTIAL_MEDIA' | 'EMPTY_OR_DROPPED';
-  checkedAt: string;
-  tursoCloud: boolean;
-  persistenceEnabled: boolean;
-  cloudinaryConfigured: boolean;
-  allContentTablesExist: boolean;
-  hasContent: boolean;
-  tables: DatabaseTableEntry[];
-  summary: {
-    heroSlides: number;
-    hasPracticeImage: boolean;
-    hasSiteContent: boolean;
-    categories: number;
-    projects: number;
-    journal: number;
-    enquiries: number;
-  };
-  sync: AdminSyncStats;
 }
 
 interface ImageFieldProps {
@@ -479,9 +436,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
     projects,
     journalEntries,
     siteContent: liveSiteContent,
-    staticCodePurged: liveStaticCodePurged,
-    dataMeta: liveDataMeta,
-    error: portfolioError,
     loading: portfolioLoading,
     loadedOnce: portfolioLoadedOnce,
     refreshPortfolio,
@@ -491,18 +445,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const [token, setToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [adminStorage, setAdminStorage] = useState<AdminStorageState>({
-    tursoCloud: false,
     persistenceEnabled: true,
     cloudinaryConfigured: false,
-    staticCodePurged: false,
-    staticSeedSummary: {
-      staticCodePurged: false,
-      categoriesStaticCount: 0,
-      projectsStaticCount: 0,
-      journalStaticCount: 0,
-      siteSettingsStaticCount: 0,
-      totalStaticRecords: 0,
-    },
     sync: {
       totalImages: 0,
       cloudinaryImages: 0,
@@ -518,29 +462,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
       journal: 0,
     },
   });
-  const [migrating, setMigrating] = useState(false);
-  const [migrationProgress, setMigrationProgress] = useState<{
-    total: number;
-    completed: number;
-    failed: number;
-    currentLabel: string;
-  } | null>(null);
-  const [lastMigrationSummary, setLastMigrationSummary] = useState<string | null>(
-    null,
-  );
-  const [syncingDatabase, setSyncingDatabase] = useState(false);
-  const [autoSyncingAll, setAutoSyncingAll] = useState(false);
-  const [autoSyncStepLabel, setAutoSyncStepLabel] = useState<string | null>(null);
-  const [purgingStatic, setPurgingStatic] = useState(false);
-  const [lastDbSyncSummary, setLastDbSyncSummary] = useState<string | null>(
-    null,
-  );
-  const [lastPurgeSummary, setLastPurgeSummary] = useState<string | null>(null);
-  const [verifyingDb, setVerifyingDb] = useState(false);
-  const [verifyReport, setVerifyReport] =
-    useState<DatabaseVerificationReport | null>(null);
-  const [wipingDb, setWipingDb] = useState(false);
-  const [confirmWipeOpen, setConfirmWipeOpen] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
   // Login / First-run setup form
@@ -563,6 +484,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const workFormRef = useRef<HTMLFormElement | null>(null);
   const journalFormRef = useRef<HTMLFormElement | null>(null);
   const sessionUploadedUrlsRef = useRef<Set<string>>(new Set());
+  const autoMediaSyncRunningRef = useRef(false);
+  const autoMediaSyncAttemptedRef = useRef(false);
 
   // Hero & Site images + SiteContent state (dirty-tracked so background refreshes never discard unsaved uploads/edits)
   const [heroDrafts, setHeroDraftsState] = useState<string[]>(liveHeroImages);
@@ -767,11 +690,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
         const statusJson = (await statusRes.json()) as Partial<AdminStorageState>;
         const canPersist = statusJson.persistenceEnabled ?? true;
         setAdminStorage((prev) => ({
-          tursoCloud: Boolean(statusJson.tursoCloud),
           persistenceEnabled: canPersist,
           cloudinaryConfigured: Boolean(statusJson.cloudinaryConfigured),
-          staticCodePurged: Boolean(statusJson.staticCodePurged),
-          staticSeedSummary: statusJson.staticSeedSummary ?? prev.staticSeedSummary,
           sync: statusJson.sync ?? prev.sync,
           counts: statusJson.counts ?? prev.counts,
         }));
@@ -807,8 +727,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
       setEnquiriesLoading(false);
     }
   }, [token, adminFetch, refreshAdminStatus, notify]);
-
-  const fetchEnquiries = fetchAdminStatusAndEnquiries;
 
   useEffect(() => {
     if (!token) return;
@@ -1787,613 +1705,183 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
   };
 
-  const uploadBuiltInAssetForMigration = async (
-    assetUrl: string,
-  ): Promise<string> => {
-    const assetRes = await fetch(assetUrl);
-    if (!assetRes.ok) {
-      throw new Error(`Unable to load built-in asset (${assetRes.status})`);
-    }
-    const blob = await assetRes.blob();
-    if (blob.type && !blob.type.startsWith('image/')) {
-      throw new Error(`Asset is not an image (${blob.type}): ${assetUrl}`);
-    }
-    if (!blob.size || blob.size > 10 * 1024 * 1024) {
-      throw new Error('Asset size exceeds upload ceiling.');
-    }
+  const uploadBuiltInAssetForMigration = useCallback(
+    async (assetUrl: string): Promise<string> => {
+      const assetRes = await fetch(assetUrl);
+      if (!assetRes.ok) {
+        throw new Error(`Unable to load asset (${assetRes.status})`);
+      }
+      const blob = await assetRes.blob();
+      if (blob.type && !blob.type.startsWith('image/')) {
+        throw new Error(`Asset is not an image (${blob.type}): ${assetUrl}`);
+      }
+      if (!blob.size || blob.size > 10 * 1024 * 1024) {
+        throw new Error('Asset size exceeds upload ceiling.');
+      }
 
-    const signRes = await adminFetch('/api/admin/upload/sign', {
-      method: 'POST',
-      body: JSON.stringify({ assetUrl }),
-    });
-    const signBody = (await signRes.json().catch(() => ({}))) as {
-      signature?: string;
-      timestamp?: number;
-      folder?: string;
-      allowed_formats?: string;
-      api_key?: string;
-      cloud_name?: string;
-      public_id?: string;
-      overwrite?: string;
-      unique_filename?: string;
-      error?: string;
-    };
-    if (
-      !signRes.ok ||
-      !signBody.signature ||
-      !signBody.timestamp ||
-      !signBody.api_key ||
-      !signBody.cloud_name
-    ) {
-      throw new Error(signBody.error || 'Unable to sign Cloudinary upload.');
-    }
-
-    const fileName = assetUrl.split('/').pop() || 'studio-asset.jpg';
-    const formData = new FormData();
-    formData.append('file', blob, fileName);
-    formData.append('api_key', signBody.api_key);
-    formData.append('timestamp', String(signBody.timestamp));
-    formData.append('signature', signBody.signature);
-    if (signBody.folder) formData.append('folder', signBody.folder);
-    if (signBody.allowed_formats) {
-      formData.append('allowed_formats', signBody.allowed_formats);
-    }
-    if (signBody.public_id) formData.append('public_id', signBody.public_id);
-    if (signBody.overwrite !== undefined) {
-      formData.append('overwrite', signBody.overwrite);
-    }
-    if (signBody.unique_filename !== undefined) {
-      formData.append('unique_filename', signBody.unique_filename);
-    }
-
-    const cloudRes = await fetch(
-      `https://api.cloudinary.com/v1_1/${encodeURIComponent(signBody.cloud_name)}/image/upload`,
-      {
+      const signRes = await adminFetch('/api/admin/upload/sign', {
         method: 'POST',
-        body: formData,
-      },
-    );
-    const cloudBody = (await cloudRes.json().catch(() => ({}))) as {
-      secure_url?: string;
-      error?: { message?: string };
-    };
-    if (!cloudRes.ok || !cloudBody.secure_url) {
-      throw new Error(
-        cloudBody.error?.message || 'Cloudinary rejected uploaded asset.',
-      );
-    }
-    return cloudBody.secure_url;
-  };
-
-  const handleMigrateToCloud = async () => {
-    if (
-      !adminStorage.persistenceEnabled ||
-      !adminStorage.cloudinaryConfigured ||
-      migrating
-    ) {
-      return;
-    }
-
-    setMigrating(true);
-    setMigrationProgress({
-      total: 0,
-      completed: 0,
-      failed: 0,
-      currentLabel: 'Inspecting database assets...',
-    });
-
-    try {
-      const planRes = await adminFetch('/api/admin/migrate/plan', {
-        method: 'POST',
+        body: JSON.stringify({ assetUrl }),
       });
-      const planBody = (await planRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        pendingAssets?: Array<{
-          url: string;
-          kind: 'builtin' | 'external';
-          slug: string;
-        }>;
-        sync?: AdminSyncStats;
+      const signBody = (await signRes.json().catch(() => ({}))) as {
+        signature?: string;
+        timestamp?: number;
+        folder?: string;
+        allowed_formats?: string;
+        api_key?: string;
+        cloud_name?: string;
+        public_id?: string;
+        overwrite?: string;
+        unique_filename?: string;
         error?: string;
       };
-
-      if (!planRes.ok || !planBody.ok) {
-        notify(
-          'err',
-          planBody.error ||
-            'Unable to prepare migration. Verify database and Cloudinary configuration.',
-        );
-        return;
+      if (
+        !signRes.ok ||
+        !signBody.signature ||
+        !signBody.timestamp ||
+        !signBody.api_key ||
+        !signBody.cloud_name
+      ) {
+        throw new Error(signBody.error || 'Unable to sign Cloudinary upload.');
       }
 
-      const pendingAssets = Array.isArray(planBody.pendingAssets)
-        ? planBody.pendingAssets
-        : [];
-
-      if (pendingAssets.length === 0) {
-        const percent = planBody.sync?.syncedPercent ?? 100;
-        setAdminStorage((prev) => ({
-          ...prev,
-          sync: planBody.sync ?? prev.sync,
-        }));
-        setLastMigrationSummary(
-          `All images are already on Cloudinary (${percent}%). Database verified and synchronized.`,
-        );
-        await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
-        notify('ok', 'All media assets are already hosted on Cloudinary CDN.');
-        return;
+      const fileName = assetUrl.split('/').pop() || 'studio-asset.jpg';
+      const formData = new FormData();
+      formData.append('file', blob, fileName);
+      formData.append('api_key', signBody.api_key);
+      formData.append('timestamp', String(signBody.timestamp));
+      formData.append('signature', signBody.signature);
+      if (signBody.folder) formData.append('folder', signBody.folder);
+      if (signBody.allowed_formats) {
+        formData.append('allowed_formats', signBody.allowed_formats);
+      }
+      if (signBody.public_id) formData.append('public_id', signBody.public_id);
+      if (signBody.overwrite !== undefined) {
+        formData.append('overwrite', signBody.overwrite);
+      }
+      if (signBody.unique_filename !== undefined) {
+        formData.append('unique_filename', signBody.unique_filename);
       }
 
-      const total = pendingAssets.length;
-      let uploadedTotal = 0;
-      const failedItems: Array<{ url: string; reason: string }> = [];
-      let latestSync: AdminSyncStats | undefined = planBody.sync;
-      let latestCounts: AdminStorageCounts | undefined;
-
-      setMigrationProgress({
-        total,
-        completed: 0,
-        failed: 0,
-        currentLabel: `Migrating 0 / ${total} assets to Cloudinary...`,
-      });
-
-      const BATCH_SIZE = 3;
-      for (let i = 0; i < total; i += BATCH_SIZE) {
-        const chunk = pendingAssets.slice(i, i + BATCH_SIZE);
-        const directBuiltIns = chunk.filter((item) => item.kind === 'builtin');
-        const serverBatchUrls: string[] = chunk
-          .filter((item) => item.kind !== 'builtin')
-          .map((item) => item.url);
-
-        if (directBuiltIns.length > 0) {
-          const directResults = await Promise.allSettled(
-            directBuiltIns.map(async (item) => {
-              const secureUrl = await uploadBuiltInAssetForMigration(item.url);
-              return { srcUrl: item.url, secureUrl };
-            }),
-          );
-
-          const urlMap: Record<string, string> = {};
-          for (let j = 0; j < directResults.length; j += 1) {
-            const r = directResults[j];
-            if (r.status === 'fulfilled') {
-              urlMap[r.value.srcUrl] = r.value.secureUrl;
-            } else {
-              // Fall back to server batch upload if direct browser upload fails
-              serverBatchUrls.push(directBuiltIns[j].url);
-            }
-          }
-
-          const mappedCount = Object.keys(urlMap).length;
-          if (mappedCount > 0) {
-            const commitRes = await adminFetch('/api/admin/migrate/commit', {
-              method: 'POST',
-              body: JSON.stringify({ urlMap }),
-            });
-            const commitBody = (await commitRes.json().catch(() => ({}))) as {
-              ok?: boolean;
-              sync?: AdminSyncStats;
-              counts?: AdminStorageCounts;
-              error?: string;
-            };
-            if (!commitRes.ok || !commitBody.ok) {
-              throw new Error(
-                commitBody.error ||
-                  'Failed to commit migrated Cloudinary URLs to database.',
-              );
-            }
-            uploadedTotal += mappedCount;
-            if (commitBody.sync) latestSync = commitBody.sync;
-            if (commitBody.counts) latestCounts = commitBody.counts;
-          }
-        }
-
-        if (serverBatchUrls.length > 0) {
-          const batchRes = await adminFetch('/api/admin/migrate/batch', {
-            method: 'POST',
-            body: JSON.stringify({ urls: serverBatchUrls.slice(0, 3) }),
-          });
-          const batchBody = (await batchRes.json().catch(() => ({}))) as {
-            ok?: boolean;
-            imagesUploaded?: number;
-            failed?: Array<{ url: string; reason: string }>;
-            sync?: AdminSyncStats;
-            counts?: AdminStorageCounts;
-            error?: string;
-          };
-          if (!batchRes.ok || !batchBody.ok) {
-            for (const u of serverBatchUrls) {
-              failedItems.push({
-                url: u,
-                reason: batchBody.error || 'Server batch upload failed',
-              });
-            }
-          } else {
-            uploadedTotal += batchBody.imagesUploaded ?? 0;
-            if (Array.isArray(batchBody.failed)) {
-              failedItems.push(...batchBody.failed);
-            }
-            if (batchBody.sync) latestSync = batchBody.sync;
-            if (batchBody.counts) latestCounts = batchBody.counts;
-          }
-        }
-
-        if (latestSync || latestCounts) {
-          setAdminStorage((prev) => ({
-            ...prev,
-            sync: latestSync ?? prev.sync,
-            counts: latestCounts ?? prev.counts,
-          }));
-        }
-
-        const processedSoFar = Math.min(total, i + chunk.length);
-        setMigrationProgress({
-          total,
-          completed: uploadedTotal,
-          failed: failedItems.length,
-          currentLabel: `Migrated ${uploadedTotal} / ${total} assets (${Math.round((processedSoFar / total) * 100)}%)...`,
-        });
-      }
-
-      const percent = latestSync?.syncedPercent ?? 100;
-      if (failedItems.length > 0) {
-        const firstErr = `${failedItems[0].url}: ${failedItems[0].reason}`;
-        setLastMigrationSummary(
-          `Migrated ${uploadedTotal} asset(s) to Cloudinary & DB (${percent}%). ${failedItems.length} failed (${firstErr}).`,
-        );
-        notify(
-          'err',
-          `Migrated ${uploadedTotal} asset(s), but ${failedItems.length} failed. Retry to finish remaining assets.`,
-        );
-      } else {
-        setLastMigrationSummary(
-          `Migrated ${uploadedTotal} asset(s) to Cloudinary & synchronized all records to ${adminStorage.tursoCloud ? 'Turso Cloud' : 'Database'} (${percent}%).`,
-        );
-        notify(
-          'ok',
-          `Cloud migration complete (${percent}% · ${uploadedTotal} asset${uploadedTotal === 1 ? '' : 's'} saved to Cloudinary & DB).`,
-        );
-      }
-
-      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
-    } catch (err) {
-      notify(
-        'err',
-        err instanceof Error
-          ? err.message
-          : 'Network error while migrating content to cloud.',
-      );
-    } finally {
-      setMigrationProgress(null);
-      setMigrating(false);
-    }
-  };
-
-  const handleSyncDatabase = async (): Promise<boolean> => {
-    if (!adminStorage.persistenceEnabled || syncingDatabase) return false;
-    setSyncingDatabase(true);
-    try {
-      const res = await adminFetch('/api/admin/sync-database', {
-        method: 'POST',
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        syncedCount?: number;
-        restoredCount?: number;
-        synced?: {
-          categories: number;
-          projects: number;
-          journal: number;
-          siteSettings: number;
-        };
-        restoredFromEmpty?: {
-          categories: number;
-          projects: number;
-          journal: number;
-          siteSettings: number;
-        };
-        totals?: {
-          categories: number;
-          projects: number;
-          journal: number;
-        };
-        staticSeedSummary?: StaticSeedSummary;
-        sync?: AdminSyncStats;
-        verification?: DatabaseVerificationReport;
-        counts?: AdminStorageCounts;
-        error?: string;
-      };
-
-      if (!res.ok || !body.ok) {
-        notify('err', body.error || 'Unable to synchronize database.');
-        return false;
-      }
-
-      setEditingCategoryId(null);
-      setEditingWorkId(null);
-      setEditingJournalId(null);
-      resetCategoryForm();
-      resetWorkForm();
-      resetJournalForm();
-
-      if (body.verification) {
-        setVerifyReport(body.verification);
-      }
-
-      setAdminStorage((prev) => ({
-        ...prev,
-        staticCodePurged: true,
-        staticSeedSummary:
-          body.staticSeedSummary ?? {
-            staticCodePurged: true,
-            categoriesStaticCount: 0,
-            projectsStaticCount: 0,
-            journalStaticCount: 0,
-            siteSettingsStaticCount: 0,
-            totalStaticRecords: 0,
-          },
-        sync: body.sync ?? prev.sync,
-        counts: body.counts ?? prev.counts,
-      }));
-
-      const catsTotal = body.totals?.categories ?? body.counts?.categories ?? 0;
-      const worksTotal = body.totals?.projects ?? body.counts?.projects ?? 0;
-      const journalTotal = body.totals?.journal ?? body.counts?.journal ?? 0;
-      const restoredTotal = body.restoredCount ?? 0;
-      const syncedTotal = body.syncedCount ?? 0;
-
-      const summary =
-        restoredTotal > 0
-          ? `Sincronização concluída: ${restoredTotal} registo(s) gravado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`
-          : syncedTotal > 0
-            ? `Sincronização concluída: ${syncedTotal} registo(s) promovido(s) e guardado(s) no banco (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`
-            : `Tabelas inicializadas e sincronizadas (${catsTotal} categorias, ${worksTotal} obras, ${journalTotal} entradas no jornal). Modo 100% Banco de Dados ativo.`;
-
-      setLastDbSyncSummary(summary);
-      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
-      notify('ok', 'Banco de dados verificado e sincronizado.');
-      return true;
-    } catch {
-      notify('err', 'Network error synchronizing with database.');
-      return false;
-    } finally {
-      setSyncingDatabase(false);
-    }
-  };
-
-  const handlePurgeStaticContent = async () => {
-    if (!adminStorage.persistenceEnabled || purgingStatic) return;
-    setPurgingStatic(true);
-    try {
-      const res = await adminFetch('/api/admin/purge-static', {
-        method: 'POST',
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        purgedCount?: number;
-        categoriesRemaining?: number;
-        projectsRemaining?: number;
-        journalRemaining?: number;
-        staticSeedSummary?: StaticSeedSummary;
-        sync?: AdminSyncStats;
-        verification?: DatabaseVerificationReport;
-        counts?: AdminStorageCounts;
-        error?: string;
-      };
-
-      if (!res.ok || !body.ok) {
-        notify('err', body.error || 'Não foi possível limpar os dados demonstrativos.');
-        return;
-      }
-
-      if (body.verification) {
-        setVerifyReport(body.verification);
-      }
-
-      setAdminStorage((prev) => ({
-        ...prev,
-        staticCodePurged: true,
-        staticSeedSummary: body.staticSeedSummary ?? prev.staticSeedSummary,
-        sync: body.sync ?? prev.sync,
-        counts: body.counts ?? prev.counts,
-      }));
-
-      const purged = body.purgedCount ?? 0;
-      const remCats = body.categoriesRemaining ?? body.counts?.categories ?? 0;
-      const remWorks = body.projectsRemaining ?? body.counts?.projects ?? 0;
-      const remJournal = body.journalRemaining ?? body.counts?.journal ?? 0;
-      setLastPurgeSummary(
-        `Limpeza concluída: ${purged} registo(s) demonstrativo(s) removido(s). Ativos no banco & frontend: ${remCats} categorias, ${remWorks} obras, ${remJournal} entradas no jornal.`,
-      );
-      await Promise.all([refreshPortfolio(), fetchAdminStatusAndEnquiries()]);
-      notify('ok', 'Dados demonstrativos limpos; conteúdo do banco mantido no site público.');
-    } catch {
-      notify('err', 'Erro de rede ao limpar dados demonstrativos.');
-    } finally {
-      setPurgingStatic(false);
-    }
-  };
-
-  const handleAutoFullSync = async () => {
-    if (!adminStorage.persistenceEnabled || autoSyncingAll || migrating || syncingDatabase || wipingDb) {
-      return;
-    }
-    setAutoSyncingAll(true);
-    try {
-      setAutoSyncStepLabel('1/4 · A inicializar tabelas e puxar registos do Turso...');
-      const dbOk = await handleSyncDatabase();
-      if (!dbOk) return;
-
-      if (adminStorage.cloudinaryConfigured) {
-        setAutoSyncStepLabel('2/4 · A migrar e sincronizar imagens com o Cloudinary CDN...');
-        await handleMigrateToCloud();
-      }
-
-      setAutoSyncStepLabel('3/4 · A auditar tabelas no banco e integridade dos URLs...');
-      await handleVerifyDatabase({ silent: true });
-
-      setAutoSyncStepLabel('4/4 · A atualizar leitura real do frontend visitante...');
-      const livePayload = await refreshPortfolio();
-      await fetchAdminStatusAndEnquiries();
-
-      if (livePayload) {
-        notify(
-          'ok',
-          `Sincronização automática concluída (${livePayload.categories.length} categorias, ${livePayload.projects.length} obras, ${livePayload.journalEntries.length} jornal via ${livePayload.dataMeta.source.toUpperCase()}).`,
-        );
-      }
-    } finally {
-      setAutoSyncStepLabel(null);
-      setAutoSyncingAll(false);
-    }
-  };
-
-  const applyVerificationReport = useCallback(
-    (report: DatabaseVerificationReport) => {
-      setVerifyReport(report);
-      setAdminStorage((prev) => ({
-        ...prev,
-        tursoCloud: report.tursoCloud,
-        persistenceEnabled: report.persistenceEnabled,
-        cloudinaryConfigured: report.cloudinaryConfigured,
-        sync: report.sync,
-        counts: {
-          siteImages:
-            report.summary.heroSlides + (report.summary.hasPracticeImage ? 1 : 0),
-          categories: report.summary.categories,
-          projects: report.summary.projects,
-          journal: report.summary.journal,
-        },
-      }));
-    },
-    [],
-  );
-
-  const handleVerifyDatabase = useCallback(
-    async (options?: { silent?: boolean }): Promise<DatabaseVerificationReport | null> => {
-      if (!token) return null;
-      setVerifyingDb(true);
-      try {
-        const res = await adminFetch('/api/admin/database/verify', {
+      const cloudRes = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(signBody.cloud_name)}/image/upload`,
+        {
           method: 'POST',
-        });
-        const body = (await res.json().catch(() => ({}))) as Partial<
-          DatabaseVerificationReport & { error?: string }
-        >;
-        if (!res.ok || !body.ok || !Array.isArray(body.tables)) {
-          if (!options?.silent) {
-            notify(
-              'err',
-              body.error || 'Não foi possível verificar as tabelas e o storage.',
-            );
-          }
-          return null;
-        }
-        const report = body as DatabaseVerificationReport;
-        applyVerificationReport(report);
-        if (!options?.silent) {
-          if (report.status === 'SYNCHRONIZED') {
-            notify(
-              'ok',
-              'Tabelas e storage verificados: tudo 100% sincronizado.',
-            );
-          } else if (report.status === 'PARTIAL_MEDIA') {
-            notify(
-              'ok',
-              `Tabelas ativas, com ${report.sync.remainingLocalAssets} imagem(ns) ainda por enviar para o Cloudinary.`,
-            );
-          } else {
-            notify(
-              'err',
-              'Banco vazio ou tabelas eliminadas. Inicialize as tabelas e adicione conteúdo no painel.',
-            );
-          }
-        }
-        return report;
-      } catch {
-        if (!options?.silent) {
-          notify('err', 'Erro de rede ao verificar tabelas e storage.');
-        }
-        return null;
-      } finally {
-        setVerifyingDb(false);
+          body: formData,
+        },
+      );
+      const cloudBody = (await cloudRes.json().catch(() => ({}))) as {
+        secure_url?: string;
+        error?: { message?: string };
+      };
+      if (!cloudRes.ok || !cloudBody.secure_url) {
+        throw new Error(
+          cloudBody.error?.message || 'Cloudinary rejected uploaded asset.',
+        );
       }
+      return cloudBody.secure_url;
     },
-    [token, adminFetch, applyVerificationReport, notify],
+    [adminFetch],
   );
 
+  // Automatic silent background sync for any remaining non-CDN images into Cloudinary & Turso
   useEffect(() => {
     if (
-      token &&
-      activeTab === 'sync' &&
-      !verifyReport &&
-      !verifyingDb &&
-      !wipingDb
+      !token ||
+      !adminStorage.persistenceEnabled ||
+      !adminStorage.cloudinaryConfigured ||
+      adminStorage.sync.remainingLocalAssets <= 0 ||
+      autoMediaSyncRunningRef.current ||
+      autoMediaSyncAttemptedRef.current
     ) {
-      void handleVerifyDatabase({ silent: true });
+      return;
     }
+
+    autoMediaSyncRunningRef.current = true;
+    autoMediaSyncAttemptedRef.current = true;
+
+    void (async () => {
+      try {
+        const planRes = await adminFetch('/api/admin/migrate/plan', {
+          method: 'POST',
+        });
+        const planBody = (await planRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          pendingAssets?: Array<{
+            url: string;
+            kind: 'builtin' | 'external';
+            slug: string;
+          }>;
+        };
+
+        const pendingAssets = Array.isArray(planBody.pendingAssets)
+          ? planBody.pendingAssets
+          : [];
+        if (!planRes.ok || !planBody.ok || pendingAssets.length === 0) {
+          return;
+        }
+
+        const BATCH_SIZE = 3;
+        for (let i = 0; i < pendingAssets.length; i += BATCH_SIZE) {
+          const chunk = pendingAssets.slice(i, i + BATCH_SIZE);
+          const directBuiltIns = chunk.filter((item) => item.kind === 'builtin');
+          const serverBatchUrls: string[] = chunk
+            .filter((item) => item.kind !== 'builtin')
+            .map((item) => item.url);
+
+          if (directBuiltIns.length > 0) {
+            const directResults = await Promise.allSettled(
+              directBuiltIns.map(async (item) => {
+                const secureUrl = await uploadBuiltInAssetForMigration(item.url);
+                return { srcUrl: item.url, secureUrl };
+              }),
+            );
+
+            const urlMap: Record<string, string> = {};
+            for (let j = 0; j < directResults.length; j += 1) {
+              const r = directResults[j];
+              if (r.status === 'fulfilled') {
+                urlMap[r.value.srcUrl] = r.value.secureUrl;
+              } else {
+                serverBatchUrls.push(directBuiltIns[j].url);
+              }
+            }
+
+            if (Object.keys(urlMap).length > 0) {
+              await adminFetch('/api/admin/migrate/commit', {
+                method: 'POST',
+                body: JSON.stringify({ urlMap }),
+              });
+            }
+          }
+
+          if (serverBatchUrls.length > 0) {
+            await adminFetch('/api/admin/migrate/batch', {
+              method: 'POST',
+              body: JSON.stringify({ urls: serverBatchUrls.slice(0, 3) }),
+            });
+          }
+        }
+
+        await Promise.all([refreshPortfolio({ silent: true }), refreshAdminStatus()]);
+      } catch {
+        // Silent background sync: retried on next session if needed
+      } finally {
+        autoMediaSyncRunningRef.current = false;
+      }
+    })();
   }, [
     token,
-    activeTab,
-    verifyReport,
-    verifyingDb,
-    wipingDb,
-    handleVerifyDatabase,
+    adminStorage.persistenceEnabled,
+    adminStorage.cloudinaryConfigured,
+    adminStorage.sync.remainingLocalAssets,
+    adminFetch,
+    uploadBuiltInAssetForMigration,
+    refreshPortfolio,
+    refreshAdminStatus,
   ]);
 
-  const handleWipeDatabase = async () => {
-    if (!adminStorage.persistenceEnabled || wipingDb) return;
-    setWipingDb(true);
-    try {
-      const res = await adminFetch('/api/admin/database/wipe', {
-        method: 'POST',
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        verification?: DatabaseVerificationReport;
-        error?: string;
-      };
-      if (!res.ok || !body.ok || !body.verification) {
-        notify(
-          'err',
-          body.error || 'Não foi possível eliminar o conteúdo e as tabelas.',
-        );
-        return;
-      }
-
-      setConfirmWipeOpen(false);
-      setEditingCategoryId(null);
-      setEditingWorkId(null);
-      setEditingJournalId(null);
-      resetCategoryForm();
-      resetWorkForm();
-      resetJournalForm();
-      setEnquiries([]);
-      setHeroDirty(false);
-      setPracticeDirty(false);
-      setSiteContentDirty(false);
-      setLastDbSyncSummary(
-        'Todo o conteúdo e todas as tabelas foram eliminados do banco de dados. Clique no Passo 3 para recriar as tabelas vazias e inserir o conteúdo real no painel.',
-      );
-      setLastMigrationSummary(null);
-      applyVerificationReport(body.verification);
-      await refreshPortfolio();
-      notify(
-        'ok',
-        'Conteúdo e tabelas eliminados com sucesso.',
-      );
-    } catch {
-      notify('err', 'Erro de rede ao eliminar conteúdo e tabelas.');
-    } finally {
-      setWipingDb(false);
-    }
-  };
-
-  const tursoCloud = adminStorage.tursoCloud;
-  const persistenceEnabled = adminStorage.persistenceEnabled;
   const cloudinaryConfigured = adminStorage.cloudinaryConfigured;
-  const syncStats = adminStorage.sync;
-  const canMigrate = persistenceEnabled && cloudinaryConfigured && !migrating;
   const unreadCount = enquiries.filter((e) => e.status === 'NEW').length;
 
   const filteredWorks = projects.filter((p) => {
@@ -2624,12 +2112,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
       label: 'JOURNAL',
       meta: String(journalEntries.length).padStart(2, '0'),
     },
-    {
-      id: 'sync',
-      code: '06',
-      label: 'DB SYNC',
-      meta: persistenceEnabled ? 'DB OK' : 'OFFLINE',
-    },
   ];
 
   const activeNavItem =
@@ -2707,49 +2189,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
           </nav>
         </div>
 
-        {/* Bottom Storage Status & Session Controls */}
-        <div className="p-6 border-t border-black/15 space-y-4">
-          <div className="space-y-1.5 font-mono text-[10px] tracking-[0.1em] uppercase">
-            <div className="flex items-center justify-between text-[#595959]">
-              <span>DB</span>
-              <span className="text-black">
-                {tursoCloud
-                  ? 'TURSO CLOUD'
-                  : persistenceEnabled
-                    ? 'LOCAL SQLITE'
-                    : 'READ-ONLY SEED'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-[#595959]">
-              <span>MEDIA</span>
-              <span className="text-black">
-                {cloudinaryConfigured ? 'CLOUDINARY OK' : 'MISSING'}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('sync');
-                void refreshPortfolio();
-                void fetchEnquiries();
-              }}
-              className="inline-flex items-center justify-center gap-1.5 border border-black/25 py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-3 h-3" strokeWidth={1.5} />
-              <span>SYNC DB</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setToken(null)}
-              className="inline-flex items-center justify-center gap-1.5 border border-black bg-black text-white py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black/80 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3 h-3" strokeWidth={1.5} />
-              <span>SIGN OUT</span>
-            </button>
-          </div>
+        {/* Bottom Session Control */}
+        <div className="p-6 border-t border-black/15">
+          <button
+            type="button"
+            onClick={() => setToken(null)}
+            className="w-full inline-flex items-center justify-center gap-2 border border-black bg-black text-white py-2.5 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black/80 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span>SIGN OUT</span>
+          </button>
         </div>
       </aside>
 
@@ -2811,42 +2260,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
               {activeNavItem.label}
             </span>
           </div>
-          <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-            {tursoCloud
-              ? 'TURSO CLOUD'
-              : persistenceEnabled
-                ? 'LOCAL SQLITE'
-                : 'READ-ONLY SEED'}{' '}
-            ·{' '}
-            {cloudinaryConfigured ? 'CLOUDINARY READY' : 'CLOUDINARY MISSING'}
-          </span>
         </div>
-
-        {/* Integration Notice if Turso or Cloudinary not yet configured */}
-        {(!tursoCloud || !cloudinaryConfigured) && (
-          <div className="max-w-[1260px] mx-auto px-5 sm:px-8 lg:px-12 mt-6">
-            <div className="border border-black/25 bg-[#fafafa] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="text-[13px] leading-[1.5] text-[#262626]">
-                <strong className="font-mono text-[10px] tracking-[0.12em] uppercase mr-2">
-                  STORAGE MODE:
-                </strong>
-                {!tursoCloud &&
-                  (persistenceEnabled
-                    ? 'Saving all edits to local SQLite (local-studio.db). Configure TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to sync with Turso Cloud. '
-                    : 'Running on read-only seed data until TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are configured. ')}
-                {!cloudinaryConfigured &&
-                  'Use direct HTTPS URLs or studio /assets paths for images, or configure CLOUDINARY_* for drag-and-drop uploads.'}
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('sync')}
-                className="border border-black/30 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer shrink-0"
-              >
-                OPEN DB SYNC
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Toast Feedback */}
         {toast && (
@@ -6088,693 +5502,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       : 'PUBLISH JOURNAL ENTRY'}
               </button>
             </form>
-          </section>
-        )}
-
-        {/* ================= TAB 6: DATABASE SYNC & CLOUD MIGRATION ================= */}
-        {activeTab === 'sync' && (
-          <section className="space-y-8">
-            <div className="pb-5 border-b border-black/20 flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                  AUTOMAÇÃO · VERIFICAÇÃO · LIMPEZA · BANCO DE DADOS &amp; CLOUDINARY
-                </span>
-                <h2 className="mt-1 text-[30px] font-normal tracking-[-0.02em]">
-                  Database Sync &amp; Storage
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                disabled={verifyingDb || wipingDb || autoSyncingAll}
-                onClick={() => {
-                  void handleVerifyDatabase();
-                  void refreshPortfolio();
-                  void fetchAdminStatusAndEnquiries();
-                }}
-                className="inline-flex items-center gap-2 border border-black/25 px-3.5 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span>ATUALIZAR ESTADO</span>
-              </button>
-            </div>
-
-            {(heroDirty || practiceDirty || siteContentDirty) && (
-              <div className="border border-amber-500 bg-amber-50 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-amber-950">
-                  RASCUNHOS POR GUARDAR EM SITE &amp; TEXTS: Guarde alterações manuais em Hero / Practice / Textos antes de reenviar tudo.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('hero')}
-                  className="border border-amber-900 px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase text-amber-950 hover:bg-amber-900 hover:text-white transition-colors cursor-pointer"
-                >
-                  ABRIR SITE &amp; TEXTS
-                </button>
-              </div>
-            )}
-
-            {/* AUTOMAÇÃO COMPLETA: 1-CLICK TURSO + CLOUDINARY + FRONTEND */}
-            <div className="border-2 border-black p-6 sm:p-8 bg-[#fafafa] space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
-                    SINCRONIZAÇÃO AUTOMÁTICA · TURSO + CLOUDINARY + VISITANTE
-                  </span>
-                  <h3 className="mt-1 text-[24px] sm:text-[26px] font-normal tracking-[-0.02em]">
-                    Sincronizar Tudo Automaticamente
-                  </h3>
-                  <p className="mt-2 max-w-[72ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Inicializa e repara todas as tabelas no banco relacional ({tursoCloud ? 'Turso Cloud' : 'SQLite'}),
-                    puxa e promove todos os registos e traduções EN / PT / DE, envia automaticamente todas as imagens
-                    para o Cloudinary CDN e verifica a leitura real no frontend público do visitante.
-                  </p>
-                </div>
-                <span className="px-3 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border bg-black text-white border-black shrink-0">
-                  AUTO SYNC
-                </span>
-              </div>
-
-              {autoSyncStepLabel && (
-                <div className="border border-black bg-white px-4 py-3 font-mono text-[11px] tracking-[0.08em] uppercase text-black flex items-center gap-3">
-                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.5} />
-                  <span>{autoSyncStepLabel}</span>
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={!persistenceEnabled || autoSyncingAll || migrating || syncingDatabase || wipingDb}
-                onClick={() => void handleAutoFullSync()}
-                className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`w-4 h-4 ${autoSyncingAll ? 'animate-spin' : ''}`}
-                  strokeWidth={1.5}
-                />
-                <span>
-                  {autoSyncingAll
-                    ? autoSyncStepLabel || 'A SINCRONIZAR TURSO, CLOUDINARY E FRONTEND...'
-                    : `SINCRONIZAÇÃO AUTOMÁTICA COMPLETA (${tursoCloud ? 'TURSO + ' : ''}CLOUDINARY + VISITANTE)`}
-                </span>
-              </button>
-            </div>
-
-            {/* AUDITORIA REAL DO FRONTEND VISITANTE */}
-            <div className="border border-black/25 p-6 sm:p-8 bg-white space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    VERIFICAÇÃO DO VISITANTE · LEITURA REAL DE /API/PORTFOLIO
-                  </span>
-                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em]">
-                    O que o Site Público está a Puxar Agora
-                  </h3>
-                  <p className="mt-1.5 text-[13.5px] leading-[1.55] text-[#404040]">
-                    Dados exatos entregues pelo servidor aos visitantes após limpeza de conteúdo demonstrativo.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border ${
-                      liveDataMeta.source === 'turso'
-                        ? 'bg-black text-white border-black'
-                        : liveDataMeta.dbConnected
-                          ? 'bg-[#fafafa] text-black border-black/30'
-                          : 'bg-red-50 text-red-900 border-red-400'
-                    }`}
-                  >
-                    FONTE: {liveDataMeta.source.toUpperCase()}
-                  </span>
-                  <span
-                    className={`px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border ${
-                      liveStaticCodePurged
-                        ? 'bg-black text-white border-black'
-                        : 'bg-amber-50 text-amber-950 border-amber-500'
-                    }`}
-                  >
-                    {liveStaticCodePurged ? '100% BANCO DE DADOS' : 'SEED INICIAL'}
-                  </span>
-                </div>
-              </div>
-
-              {portfolioError && (
-                <div className="border border-red-400 bg-red-50 px-4 py-3 font-mono text-[11px] tracking-[0.06em] uppercase text-red-900">
-                  ERRO NO FRONTEND PÚBLICO: {portfolioError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
-                <div className="border border-black/15 bg-[#fafafa] p-3.5">
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    HERO SLIDES
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {liveHeroImages.length}
-                  </span>
-                  <span className="block font-mono text-[9px] text-[#595959] truncate">
-                    {liveHeroImages[0]?.startsWith('https://res.cloudinary.com/')
-                      ? 'Cloudinary CDN'
-                      : liveHeroImages[0]
-                        ? 'Path local / URL'
-                        : 'Vazio'}
-                  </span>
-                </div>
-
-                <div className="border border-black/15 bg-[#fafafa] p-3.5">
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    PRÁTICA / ATELIER
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {liveSiteContent.practiceDisciplines.length} disc.
-                  </span>
-                  <span className="block font-mono text-[9px] text-[#595959] truncate">
-                    {livePracticeImage?.startsWith('https://res.cloudinary.com/')
-                      ? 'Foto Cloudinary'
-                      : livePracticeImage
-                        ? 'Foto ativa'
-                        : 'Sem foto'}
-                  </span>
-                </div>
-
-                <div className="border border-black/15 bg-[#fafafa] p-3.5">
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    CATEGORIAS
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {categories.length}
-                  </span>
-                  <span className="block font-mono text-[9px] text-[#595959]">
-                    Portfolio Index
-                  </span>
-                </div>
-
-                <div className="border border-black/15 bg-[#fafafa] p-3.5">
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    OBRAS PUBLICADAS
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {projects.length}
-                  </span>
-                  <span className="block font-mono text-[9px] text-[#595959]">
-                    Com galerias &amp; EN/PT/DE
-                  </span>
-                </div>
-
-                <div className="border border-black/15 bg-[#fafafa] p-3.5">
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    EXPOSIÇÕES / JORNAL
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {journalEntries.length}
-                  </span>
-                  <span className="block font-mono text-[9px] text-[#595959]">
-                    Arquivo editorial
-                  </span>
-                </div>
-
-                <div className="border border-black/15 bg-[#fafafa] p-3.5">
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    BIOGRAFIA &amp; CONTACTO
-                  </span>
-                  <span className="mt-1 block font-mono text-[15px] text-black truncate">
-                    {liveSiteContent.heroWordmark?.trim() ? 'COMPLETO' : 'VAZIO'}
-                  </span>
-                  <span className="block font-mono text-[9px] text-[#595959] truncate">
-                    {liveSiteContent.contactEmail || 'Sem email'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-black/10">
-                <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#595959]">
-                  {liveDataMeta.fetchedAt
-                    ? `ÚLTIMA PUXADA DO SERVIDOR: ${new Date(liveDataMeta.fetchedAt).toLocaleTimeString()}`
-                    : 'AGUARDA LEITURA DO SERVIDOR'}
-                </span>
-                <button
-                  type="button"
-                  disabled={portfolioLoading}
-                  onClick={() => void refreshPortfolio()}
-                  className="inline-flex items-center gap-2 border border-black px-4 py-2 font-mono text-[10px] tracking-[0.12em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${portfolioLoading ? 'animate-spin' : ''}`} strokeWidth={1.5} />
-                  <span>TESTAR PUXADA DO VISITANTE AGORA</span>
-                </button>
-              </div>
-            </div>
-
-            {/* PASSO 01: VERIFICAÇÃO INICIAL DE TABELAS E STORAGE */}
-            <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    PASSO 01 · INSPEÇÃO REAL DO BANCO ({tursoCloud ? 'TURSO CLOUD' : 'LOCAL SQLITE'}) E CLOUDINARY
-                  </span>
-                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
-                    1. Verificar Tabelas e Storage
-                  </h3>
-                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Inspeção em tempo real das tabelas do banco de dados e da sincronização com o
-                    Cloudinary Storage sem alterar nem recriar registos automaticamente.
-                  </p>
-                </div>
-
-                {verifyReport ? (
-                  <span
-                    className={`px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase border shrink-0 ${
-                      verifyReport.status === 'SYNCHRONIZED'
-                        ? 'bg-black text-white border-black'
-                        : verifyReport.status === 'PARTIAL_MEDIA'
-                          ? 'bg-amber-50 text-amber-950 border-amber-600'
-                          : 'bg-red-50 text-red-900 border-red-400'
-                    }`}
-                  >
-                    {verifyReport.status === 'SYNCHRONIZED'
-                      ? 'SINCRONIZADO'
-                      : verifyReport.status === 'PARTIAL_MEDIA'
-                        ? 'IMAGENS POR MIGRAR'
-                        : 'VAZIO / SEM TABELAS'}
-                  </span>
-                ) : (
-                  <span className="px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] uppercase border border-black/25 bg-[#fafafa] text-[#595959] shrink-0">
-                    AGUARDA VERIFICAÇÃO
-                  </span>
-                )}
-              </div>
-
-              {verifyReport && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                    {verifyReport.tables.map((tbl) => (
-                      <div
-                        key={tbl.name}
-                        className={`border p-3.5 ${
-                          tbl.exists
-                            ? 'border-black/25 bg-[#fafafa]'
-                            : 'border-red-300 bg-red-50/70'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#404040] truncate">
-                            {tbl.name}
-                          </span>
-                          <span
-                            className={`font-mono text-[9px] tracking-[0.1em] uppercase px-1.5 py-0.5 border ${
-                              tbl.exists
-                                ? 'border-black bg-black text-white'
-                                : 'border-red-400 text-red-800 bg-white'
-                            }`}
-                          >
-                            {tbl.exists ? 'ATIVA' : 'ELIMINADA'}
-                          </span>
-                        </div>
-                        <span className="mt-2 block font-mono text-[20px] tabular-nums text-black">
-                          {tbl.rowCount}
-                        </span>
-                        <span className="block font-mono text-[9px] tracking-[0.1em] uppercase text-[#666666]">
-                          registo(s)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3.5 border-y border-black/15">
-                    <div>
-                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                        HERO / PRÁTICA
-                      </span>
-                      <span className="mt-1 block font-mono text-[15px] tabular-nums text-black">
-                        {verifyReport.summary.heroSlides} slides ·{' '}
-                        {verifyReport.summary.hasPracticeImage ? 'OK' : 'Vazio'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                        TEXTOS EN / PT / DE
-                      </span>
-                      <span className="mt-1 block font-mono text-[15px] text-black">
-                        {verifyReport.summary.hasSiteContent ? 'GRAVADOS' : 'VAZIO'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                        CATEG. / OBRAS / JORNAL
-                      </span>
-                      <span className="mt-1 block font-mono text-[15px] tabular-nums text-black">
-                        {verifyReport.summary.categories} / {verifyReport.summary.projects} /{' '}
-                        {verifyReport.summary.journal}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                        CLOUDINARY STORAGE
-                      </span>
-                      <span className="mt-1 block font-mono text-[15px] tabular-nums text-black">
-                        {verifyReport.cloudinaryConfigured
-                          ? `${verifyReport.sync.cloudinaryImages}/${verifyReport.sync.totalImages} (${verifyReport.sync.syncedPercent}%)`
-                          : 'LOCAL / PATHS'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={verifyingDb || wipingDb || autoSyncingAll}
-                onClick={() => void handleVerifyDatabase()}
-                className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-white text-black py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`w-4 h-4 ${verifyingDb ? 'animate-spin' : ''}`}
-                  strokeWidth={1.5}
-                />
-                <span>
-                  {verifyingDb
-                    ? 'A VERIFICAR TABELAS E STORAGE...'
-                    : 'VERIFICAR TABELAS E STORAGE'}
-                </span>
-              </button>
-            </div>
-
-            {/* PASSO 02: INICIALIZAR TABELAS LIMPAS & SINCRONIZAR BANCO */}
-            <div className="border border-black p-6 sm:p-8 bg-white space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    PASSO 02 · RESTAURAR &amp; SINCRONIZAR BANCO DE DADOS RELACIONAL
-                  </span>
-                  <h3 className="mt-1 text-[24px] font-normal tracking-[-0.015em]">
-                    2. Inicializar Tabelas &amp; Puxar/Gravar no Banco
-                  </h3>
-                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Inicializa tabelas em falta no banco relacional ({tursoCloud ? 'Turso' : 'SQLite'}),
-                    restaura o portfólio completo do estúdio quando alguma tabela está vazia e
-                    promove todos os registos e traduções EN / PT / DE como dados geridos pelo banco.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border bg-black text-white border-black shrink-0">
-                  DB ONLY
-                </span>
-              </div>
-
-              {lastDbSyncSummary && (
-                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
-                  {lastDbSyncSummary}
-                </p>
-              )}
-
-              {!persistenceEnabled ? (
-                <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
-                  DATABASE WRITE DISABLED: Configure local SQLite or Turso credentials to sync.
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={syncingDatabase || wipingDb || autoSyncingAll}
-                  onClick={() => void handleSyncDatabase()}
-                  className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Database className="w-4 h-4" strokeWidth={1.5} />
-                  <span>
-                    {syncingDatabase
-                      ? 'A INICIALIZAR E SINCRONIZAR...'
-                      : 'INICIALIZAR TABELAS & SINCRONIZAR BANCO'}
-                  </span>
-                </button>
-              )}
-            </div>
-
-            {/* Prerequisites Status Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="border border-black/20 p-6 bg-white space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="inline-flex items-center gap-2 font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    <Database className="w-4 h-4 text-black" strokeWidth={1.5} />
-                    <span>TURSO CLOUD DATABASE</span>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase border ${
-                      tursoCloud
-                        ? 'bg-black text-white border-black'
-                        : 'bg-[#fafafa] text-[#595959] border-black/25'
-                    }`}
-                  >
-                    {tursoCloud ? 'CONNECTED' : 'LOCAL SQLITE'}
-                  </span>
-                </div>
-                <p className="text-[13px] leading-[1.6] text-[#404040]">
-                  {tursoCloud
-                    ? 'Turso libSQL Cloud connection active. All settings, categories, artworks, journal entries, and enquiries persist remotely.'
-                    : 'Currently persisting to local-studio.db. Add TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to sync remotely.'}
-                </p>
-              </div>
-
-              <div className="border border-black/20 p-6 bg-white space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="inline-flex items-center gap-2 font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    <CloudUpload className="w-4 h-4 text-black" strokeWidth={1.5} />
-                    <span>CLOUDINARY STORAGE</span>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase border ${
-                      cloudinaryConfigured
-                        ? 'bg-black text-white border-black'
-                        : 'bg-[#fafafa] text-[#595959] border-black/25'
-                    }`}
-                  >
-                    {cloudinaryConfigured ? 'CONNECTED' : 'URL / LOCAL PATHS'}
-                  </span>
-                </div>
-                <p className="text-[13px] leading-[1.6] text-[#404040]">
-                  {cloudinaryConfigured
-                    ? 'Cloudinary signed upload and incremental migration pipeline ready. All uploaded photographs are hosted on Cloudinary CDN.'
-                    : 'Using direct HTTPS image URLs or studio /assets paths. Configure CLOUDINARY_* variables to enable direct file uploads & migration.'}
-                </p>
-              </div>
-            </div>
-
-            {/* Sync Telemetry & Cloud Migration */}
-            <div className="border border-black/20 p-6 sm:p-8 bg-white space-y-6">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    PASSO 03 · CLOUDINARY MEDIA MIGRATION
-                  </span>
-                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em]">
-                    {syncStats.fullySynchronized
-                      ? `100% Synchronized with ${tursoCloud ? 'Turso' : 'Database'} & Cloudinary`
-                      : `${syncStats.syncedPercent}% Media Migrated to Cloudinary`}
-                  </h3>
-                </div>
-                <span className="font-mono text-[11px] tracking-[0.12em] uppercase tabular-nums text-black">
-                  {syncStats.cloudinaryImages} / {syncStats.totalImages} IMAGES IN CLOUDINARY
-                </span>
-              </div>
-
-              <div className="w-full h-2 bg-black/10 overflow-hidden">
-                <div
-                  className="h-full bg-black transition-all duration-300"
-                  style={{ width: `${syncStats.syncedPercent}%` }}
-                />
-              </div>
-
-              {migrationProgress && (
-                <div className="border border-black/20 bg-[#fafafa] px-4 py-3 font-mono text-[11px] tracking-[0.08em] uppercase text-black flex items-center justify-between gap-3">
-                  <span>{migrationProgress.currentLabel}</span>
-                  {migrationProgress.total > 0 && (
-                    <span className="tabular-nums">
-                      {migrationProgress.completed} / {migrationProgress.total}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2 border-t border-black/10">
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    REMAINING NON-CDN
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {syncStats.remainingLocalAssets}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    SITE IMAGES
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {adminStorage.counts.siteImages}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    CATEGORIES / WORKS
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {categories.length} / {projects.length}
-                  </span>
-                </div>
-                <div>
-                  <span className="block font-mono text-[9px] tracking-[0.12em] uppercase text-[#666666]">
-                    JOURNAL ENTRIES
-                  </span>
-                  <span className="mt-1 block font-mono text-[18px] tabular-nums text-black">
-                    {journalEntries.length}
-                  </span>
-                </div>
-              </div>
-
-              {!persistenceEnabled || !cloudinaryConfigured ? (
-                <div className="border border-black/20 bg-[#fafafa] px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-[#404040]">
-                  CLOUDINARY MIGRATION UNAVAILABLE: Requires database persistence ({tursoCloud ? 'Turso OK' : 'Local SQLite / Turso'}) and CLOUDINARY environment variables.
-                </div>
-              ) : syncStats.fullySynchronized ? (
-                <div className="border border-black bg-black text-white px-4 py-3.5 font-mono text-[11px] tracking-[0.08em] uppercase flex items-center gap-2.5">
-                  <Check className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                  <span>
-                    100% SYNCHRONIZED — ALL ASSETS ARE ON CLOUDINARY AND ALL TABLES ARE UP TO DATE IN {tursoCloud ? 'TURSO CLOUD' : 'THE DATABASE'}.
-                  </span>
-                </div>
-              ) : null}
-
-              {lastMigrationSummary && (
-                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
-                  {lastMigrationSummary}
-                </p>
-              )}
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  disabled={!canMigrate || autoSyncingAll}
-                  onClick={() => void handleMigrateToCloud()}
-                  className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-black text-white py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:bg-black/15 disabled:border-black/20 disabled:text-black/45 disabled:cursor-not-allowed"
-                >
-                  <CloudUpload className="w-4 h-4" strokeWidth={1.5} />
-                  <span>
-                    {migrating
-                      ? migrationProgress?.currentLabel ||
-                        'MIGRATING IMAGES TO CLOUDINARY & SAVING TO DB...'
-                      : syncStats.fullySynchronized
-                        ? `VERIFY & RE-SYNC ALL MEDIA TO ${tursoCloud ? 'TURSO & ' : ''}CLOUDINARY`
-                        : `MIGRATE ALL NON-CDN IMAGES TO ${tursoCloud ? 'TURSO & ' : ''}CLOUDINARY`}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* PASSO 04: LIMPEZA DE DADOS DEMOSTRATIVOS (SEGURA) */}
-            <div className="border border-black/30 p-6 sm:p-8 bg-white space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                    PASSO 04 · LIMPEZA SEGURA DE SEEDS DEMOSTRATIVOS
-                  </span>
-                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em] text-black">
-                    4. Limpar Dados Demonstrativos (Manter Banco &amp; Cloudinary)
-                  </h3>
-                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Remove apenas registos demonstrativos não migrados para o Cloudinary, preservando
-                    integralmente os textos institucionais, categorias, obras e imagens já gravadas no{' '}
-                    {tursoCloud ? 'Turso' : 'banco'} e no Cloudinary.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-black/30 bg-[#fafafa] text-black shrink-0">
-                  PRESERVA CLOUDINARY &amp; DB
-                </span>
-              </div>
-
-              {lastPurgeSummary && (
-                <p className="font-mono text-[11px] tracking-[0.06em] uppercase text-[#262626] border-l-2 border-black pl-3">
-                  {lastPurgeSummary}
-                </p>
-              )}
-
-              <button
-                type="button"
-                disabled={!persistenceEnabled || purgingStatic || wipingDb || autoSyncingAll}
-                onClick={() => void handlePurgeStaticContent()}
-                className="w-full inline-flex items-center justify-center gap-2.5 border border-black bg-white text-black py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-                <span>
-                  {purgingStatic
-                    ? 'A LIMPAR DADOS DEMOSTRATIVOS...'
-                    : 'LIMPAR DADOS DEMOSTRATIVOS (MANTER BANCO & CLOUDINARY)'}
-                </span>
-              </button>
-            </div>
-
-            {/* ZONA DESTRUTIVA: ELIMINAR TODO O CONTEÚDO E TABELAS DO BANCO DE DADOS */}
-            <div className="border border-red-400 p-6 sm:p-8 bg-white space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-red-700">
-                    ZONA DESTRUTIVA · RESET INTEGRAL DO BANCO DE DADOS
-                  </span>
-                  <h3 className="mt-1 text-[22px] font-normal tracking-[-0.015em] text-black">
-                    5. Eliminar Todo o Conteúdo e Tabelas (DROP TABLE)
-                  </h3>
-                  <p className="mt-2 max-w-[70ch] text-[14px] leading-[1.6] text-[#404040]">
-                    Apaga todos os registos e executa <span className="font-mono text-[12px]">DROP TABLE</span>{' '}
-                    nas tabelas de conteúdo para testar ou reiniciar o banco do zero. Use o botão de
-                    Sincronização Automática acima depois para repovoar.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] uppercase border border-red-400 text-red-800 bg-red-50 shrink-0">
-                  WIPE TOTAL
-                </span>
-              </div>
-
-              {!persistenceEnabled ? (
-                <div className="border border-red-300 bg-red-50 px-4 py-3.5 font-mono text-[11px] tracking-[0.06em] uppercase text-red-800">
-                  ESCRITA NO BANCO DESATIVADA: Configure Local SQLite ou Turso.
-                </div>
-              ) : confirmWipeOpen ? (
-                <div className="border border-red-500 bg-red-50 p-4 space-y-4">
-                  <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-red-900">
-                    CONFIRMAÇÃO NECESSÁRIA: Tem a certeza de que pretende eliminar todo o conteúdo e apagar todas as tabelas do banco de dados?
-                  </p>
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      disabled={wipingDb}
-                      onClick={() => void handleWipeDatabase()}
-                      className="inline-flex items-center justify-center gap-2 border border-red-700 bg-red-700 text-white py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-800 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-                      <span>
-                        {wipingDb
-                          ? 'A ELIMINAR CONTEÚDO E TABELAS...'
-                          : 'CONFIRMAR ELIMINAÇÃO TOTAL'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={wipingDb}
-                      onClick={() => setConfirmWipeOpen(false)}
-                      className="inline-flex items-center justify-center gap-2 border border-black/30 bg-white text-black py-3 px-5 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
-                    >
-                      <X className="w-4 h-4" strokeWidth={1.5} />
-                      <span>CANCELAR</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={wipingDb || autoSyncingAll}
-                  onClick={() => setConfirmWipeOpen(true)}
-                  className="w-full inline-flex items-center justify-center gap-2.5 border border-red-600 bg-white text-red-700 py-4 px-6 font-mono text-[11px] tracking-[0.14em] uppercase hover:bg-red-700 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-                  <span>ELIMINAR CONTEÚDO E TABELAS DO BANCO</span>
-                </button>
-              )}
-            </div>
           </section>
         )}
         </main>
