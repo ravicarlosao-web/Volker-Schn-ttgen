@@ -1,9 +1,11 @@
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight } from 'lucide-react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import { type JournalEntry } from '../data/formtectureData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedJournalEntry, UI_TRANSLATIONS } from '../i18n/translations';
 import { ArchitecturalImage } from './ArchitecturalImage';
+import { ArtworkGalleryStage } from './ArtworkGalleryStage';
 import { RevealBlock, RevealLine } from './RevealText';
 
 interface JournalDetailPageProps {
@@ -20,7 +22,30 @@ export function JournalDetailPage({
   const { language } = useLanguage();
   const { journalEntries, staticCodePurged } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].journal;
+  const galleryT = UI_TRANSLATIONS[language].projectDetail.gallery;
   const loc = getLocalizedJournalEntry(entry, language, staticCodePurged);
+
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [is3DGalleryOpen, setIs3DGalleryOpen] = useState(false);
+
+  const journalPhotos = useMemo(() => {
+    const ordered = [loc.image, ...(loc.gallery ?? [])]
+      .map((src) => src?.trim())
+      .filter((src): src is string => Boolean(src));
+    return Array.from(new Set(ordered));
+  }, [loc.image, loc.gallery]);
+
+  useEffect(() => {
+    setActivePhotoIndex(0);
+    setIs3DGalleryOpen(false);
+  }, [entry.id]);
+
+  const handleOpen3DAt = (idx?: number) => {
+    if (typeof idx === 'number' && idx >= 0) {
+      setActivePhotoIndex(idx);
+    }
+    setIs3DGalleryOpen(true);
+  };
 
   const currentIdx = journalEntries.findIndex((item) => item.id === entry.id);
   const nextEntry =
@@ -62,15 +87,19 @@ export function JournalDetailPage({
           </div>
         </div>
 
-        {/* Full-Width Exhibition / Publication Photograph */}
-        <div className="mt-10 aspect-[16/9.6] w-full overflow-hidden bg-[#F2F2F2]">
-          <ArchitecturalImage
-            src={loc.image}
-            alt={loc.title}
-            fallbackTitle={loc.title}
-            className="w-full h-full object-cover"
-          />
-        </div>
+        {/* Interactive Exhibition / Publication Stage (lateral slide + 3D Gallery on center click) */}
+        <ArtworkGalleryStage
+          title={loc.title}
+          floor={t.categories[loc.category]}
+          year={loc.date}
+          photos={journalPhotos}
+          orientation="horizontal"
+          activeIndex={activePhotoIndex}
+          onChangeIndex={setActivePhotoIndex}
+          is3DOpen={is3DGalleryOpen}
+          onOpen3D={handleOpen3DAt}
+          onClose3D={() => setIs3DGalleryOpen(false)}
+        />
 
         {/* 2-Column Editorial Reading Layout: Left Meta Credit / Right Essay Body */}
         {(loc.creditValue.trim() ||
@@ -176,11 +205,9 @@ export function JournalDetailPage({
           </div>
         )}
 
-        {/* Additional Journal Photographs (unlimited) */}
+        {/* Additional Journal Photographs Grid (clicking any photo opens 3D Gallery) */}
         {(() => {
-          const extraPhotos = (loc.gallery ?? []).filter((src) =>
-            Boolean(src?.trim()),
-          );
+          const extraPhotos = journalPhotos.slice(1);
           if (extraPhotos.length === 0) return null;
 
           const gridClass =
@@ -197,17 +224,20 @@ export function JournalDetailPage({
             <section className="mt-16 lg:mt-20 pt-8 border-t border-black/15">
               <div className={`grid ${gridClass} gap-6`}>
                 {extraPhotos.map((imgSrc, index) => (
-                  <div
+                  <button
                     key={`${loc.id}-journal-gallery-${index}`}
-                    className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2]`}
+                    type="button"
+                    onClick={() => handleOpen3DAt(index + 1)}
+                    aria-label={`${loc.title} — ${galleryT.open3d} (${index + 2})`}
+                    className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2] group cursor-pointer focus-visible:outline-2 focus-visible:outline-black block text-left`}
                   >
                     <ArchitecturalImage
                       src={imgSrc}
                       alt={`${loc.title} — ${index + 2}`}
                       fallbackTitle={`${loc.title} (${index + 2})`}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                     />
-                  </div>
+                  </button>
                 ))}
               </div>
             </section>

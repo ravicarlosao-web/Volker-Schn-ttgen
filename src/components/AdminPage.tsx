@@ -559,6 +559,8 @@ export function AdminPage({ onExit }: AdminPageProps) {
     Record<ContentLocale, string>
   >({ pt: '', de: '' });
   const [journalSaving, setJournalSaving] = useState(false);
+  const [journalBatchUploadTotal, setJournalBatchUploadTotal] = useState(0);
+  const journalGalleryMultiInputRef = useRef<HTMLInputElement | null>(null);
 
   // Enquiries state
   const [enquiries, setEnquiries] = useState<EnquiryItem[]>([]);
@@ -885,6 +887,45 @@ export function AdminPage({ onExit }: AdminPageProps) {
         }
       } finally {
         setWorkBatchUploadTotal(0);
+      }
+    },
+    [handleUploadImage, notify],
+  );
+
+  const handleBatchUploadJournalGallery = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      setJournalBatchUploadTotal(files.length);
+      const uploadedUrls: string[] = [];
+      try {
+        const BATCH_SIZE = 3;
+        for (let i = 0; i < files.length; i += BATCH_SIZE) {
+          const chunk = files.slice(i, i + BATCH_SIZE);
+          const results = await Promise.all(
+            chunk.map((f) => handleUploadImage(f, { silent: true })),
+          );
+          for (const url of results) {
+            if (url) uploadedUrls.push(url);
+          }
+        }
+
+        if (uploadedUrls.length > 0) {
+          setJournalDraft((d) => ({
+            ...d,
+            gallery: [
+              ...(d.gallery ?? []).filter((u) => Boolean(u.trim())),
+              ...uploadedUrls,
+            ],
+          }));
+          notify(
+            'ok',
+            `Added ${uploadedUrls.length} journal photograph${uploadedUrls.length === 1 ? '' : 's'}.`,
+          );
+        }
+      } finally {
+        setJournalBatchUploadTotal(0);
       }
     },
     [handleUploadImage, notify],
@@ -4692,6 +4733,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           >
                             DE
                           </span>
+                          <span className="border border-black/20 px-1.5 py-0.5 text-[#595959]">
+                            {1 + (entry.gallery?.length ?? 0)} PHOTO
+                            {1 + (entry.gallery?.length ?? 0) === 1 ? '' : 'S'}
+                          </span>
                         </div>
                       </div>
                       <div className="flex flex-col gap-1.5 shrink-0">
@@ -4940,30 +4985,79 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                      ADDITIONAL JOURNAL PHOTOS ({(journalDraft.gallery ?? []).length})
+                      ADDITIONAL JOURNAL PHOTOS ({(journalDraft.gallery ?? []).length} · UNLIMITED)
                     </span>
                     <p className="mt-0.5 text-[12px] text-[#595959]">
-                      Add extra exhibition views, catalogue spreads, or installation photographs.
+                      Add as many extra exhibition views, catalogue spreads, or installation photographs as needed.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setJournalDraft((d) => ({
-                        ...d,
-                        gallery: [...(d.gallery ?? []), ''],
-                      }))
-                    }
-                    className="inline-flex items-center gap-1.5 border border-black px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>ADD PHOTO</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {cloudinaryConfigured && (
+                      <>
+                        <input
+                          ref={journalGalleryMultiInputRef}
+                          type="file"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          onChange={(e) => {
+                            if (e.target.files?.length) {
+                              void handleBatchUploadJournalGallery(e.target.files);
+                            }
+                            e.target.value = '';
+                          }}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={journalBatchUploadTotal > 0}
+                          onClick={() => journalGalleryMultiInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 border border-black bg-black text-white px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {journalBatchUploadTotal > 0
+                              ? `UPLOADING ${journalBatchUploadTotal} PHOTOS...`
+                              : 'UPLOAD MULTIPLE PHOTOS'}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setJournalDraft((d) => ({
+                          ...d,
+                          gallery: [...(d.gallery ?? []), ''],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1.5 border border-black px-3 py-2 font-mono text-[10px] tracking-[0.12em] uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>ADD PHOTO SLOT</span>
+                    </button>
+                  </div>
                 </div>
+
+                {cloudinaryConfigured && (
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (e.dataTransfer.files?.length) {
+                        void handleBatchUploadJournalGallery(e.dataTransfer.files);
+                      }
+                    }}
+                    className="border border-dashed border-black/25 hover:border-black/60 bg-[#fafafa] px-4 py-3 text-center transition-colors"
+                  >
+                    <span className="font-mono text-[9.5px] tracking-[0.12em] uppercase text-[#595959]">
+                      DRAG &amp; DROP MULTIPLE PHOTOS HERE OR CLICK &ldquo;UPLOAD MULTIPLE PHOTOS&rdquo; ABOVE (UNLIMITED)
+                    </span>
+                  </div>
+                )}
 
                 {(journalDraft.gallery ?? []).length === 0 ? (
                   <div className="border border-dashed border-black/20 p-4 text-[12px] text-[#666666] font-mono uppercase tracking-[0.08em]">
-                    Single cover photo only — click ADD PHOTO to attach additional images.
+                    Single cover photo only — upload multiple files at once or click ADD PHOTO SLOT.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

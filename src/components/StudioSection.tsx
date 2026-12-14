@@ -9,7 +9,11 @@ import {
 } from 'motion/react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
-import { extractYouTubeVideoId, pickLocalizedText } from '../data/siteContent';
+import {
+  extractYouTubeVideoId,
+  pickLocalizedText,
+  resolveBiographyContent,
+} from '../data/siteContent';
 import { useLanguage } from '../i18n/LanguageContext';
 import { UI_TRANSLATIONS } from '../i18n/translations';
 import { CountUpStat, RevealBlock, RevealLine } from './RevealText';
@@ -601,31 +605,36 @@ export function StudioSection() {
   const { siteContent } = usePortfolioData();
   const t = UI_TRANSLATIONS[language].studio;
 
-  const subtitle = pickLocalizedText(siteContent.biographySubtitle, language);
-  const bioStatement = pickLocalizedText(siteContent.biographyStatement, language);
-  const caption = pickLocalizedText(siteContent.biographyCaption, language);
+  const bioContent = useMemo(
+    () => resolveBiographyContent(siteContent),
+    [siteContent],
+  );
+
+  const subtitle = pickLocalizedText(bioContent.biographySubtitle, language);
+  const bioStatement = pickLocalizedText(bioContent.biographyStatement, language);
+  const caption = pickLocalizedText(bioContent.biographyCaption, language);
 
   const localizedStats = useMemo(() => {
-    return siteContent.biographyStats.map((stat) => ({
+    return bioContent.biographyStats.map((stat) => ({
       value: stat.value,
       unit: stat.unit,
       label: pickLocalizedText(stat.label, language),
     }));
-  }, [siteContent.biographyStats, language]);
+  }, [bioContent.biographyStats, language]);
 
   const videoId = useMemo(() => {
-    if (siteContent.biographyVideoId.trim()) {
-      return extractYouTubeVideoId(siteContent.biographyVideoId);
+    if (bioContent.biographyVideoId.trim()) {
+      return extractYouTubeVideoId(bioContent.biographyVideoId);
     }
     return '';
-  }, [siteContent.biographyVideoId]);
+  }, [bioContent.biographyVideoId]);
 
   const videoStartSeconds = useMemo(() => {
-    if (siteContent.biographyVideoId.trim()) {
-      return Math.max(0, Math.round(siteContent.biographyVideoStart || 0));
+    if (bioContent.biographyVideoId.trim()) {
+      return Math.max(0, Math.round(bioContent.biographyVideoStart || 0));
     }
     return 0;
-  }, [siteContent.biographyVideoId, siteContent.biographyVideoStart]);
+  }, [bioContent.biographyVideoId, bioContent.biographyVideoStart]);
 
   const embedSrc = useMemo(() => {
     if (!videoId) return '';

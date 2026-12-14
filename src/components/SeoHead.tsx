@@ -5,7 +5,7 @@ import type {
   PortfolioCategoryId,
   ProjectItem,
 } from '../data/formtectureData';
-import { pickLocalizedText } from '../data/siteContent';
+import { pickLocalizedText, resolveBiographyContent } from '../data/siteContent';
 import { type Language, useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedProject } from '../i18n/projectTranslations';
 import {
@@ -91,8 +91,9 @@ export function SeoHead({
     const ogLocale = OG_LOCALE_BY_LANGUAGE[language];
     const artistName = siteContent.heroWordmark.trim() || 'Portfolio';
     const roleLabel = pickLocalizedText(siteContent.heroRole, language);
-    const bioStatement = pickLocalizedText(siteContent.biographyStatement, language);
-    const bioSubtitle = pickLocalizedText(siteContent.biographySubtitle, language);
+    const bioContent = resolveBiographyContent(siteContent);
+    const bioStatement = pickLocalizedText(bioContent.biographyStatement, language);
+    const bioSubtitle = pickLocalizedText(bioContent.biographySubtitle, language);
     const practiceSubtitle = pickLocalizedText(siteContent.practiceSubtitle, language);
     const studioLocation = siteContent.contactStudioLocation.trim();
     const contactEmail = siteContent.contactEmail.trim();

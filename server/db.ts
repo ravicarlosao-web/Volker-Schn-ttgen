@@ -517,6 +517,10 @@ export async function initDatabase(): Promise<void> {
     initPromise = (async () => {
       const db = await ensureDbClient();
       await createSchemaTables(db);
+      await upgradeExistingTablesColumns(
+        db,
+        new Set(['portfolio_categories', 'projects', 'journal_entries']),
+      );
     })().catch((err) => {
       initPromise = null;
       throw err;

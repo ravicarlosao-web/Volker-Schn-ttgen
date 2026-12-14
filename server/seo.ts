@@ -4,7 +4,10 @@ import type {
   PortfolioCategoryItem,
   ProjectItem,
 } from '../src/data/formtectureData.ts';
-import type { SiteContent } from '../src/data/siteContent.ts';
+import {
+  resolveBiographyContent,
+  type SiteContent,
+} from '../src/data/siteContent.ts';
 import { cleanEnvValue, normalizeAssetUrl } from './env.ts';
 import { normalizeAdminPath } from './validators.ts';
 
@@ -79,11 +82,12 @@ export function resolveAbsoluteAssetUrl(baseUrl: string, assetPath: string): str
 
 function resolveSiteIdentity(portfolio: PublicPortfolioData) {
   const sc = portfolio.siteContent;
+  const bioContent = resolveBiographyContent(sc);
   const siteName = sc?.heroWordmark?.trim() || APP_BASE_TITLE;
   const role = sc?.heroRole?.en?.trim() || '';
   const studioLoc = sc?.contactStudioLocation?.trim() || '';
   const email = sc?.contactEmail?.trim() || '';
-  const bioSummary = sc?.biographyStatement?.en?.trim() || '';
+  const bioSummary = bioContent.biographyStatement.en.trim();
   const practiceSummary = sc?.practiceSubtitle?.en?.trim() || '';
   return { siteName, role, studioLoc, email, bioSummary, practiceSummary };
 }
