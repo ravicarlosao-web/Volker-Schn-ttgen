@@ -15,10 +15,19 @@ import {
   type SiteContent,
 } from '../data/siteContent';
 
+export interface TursoMetaInfo {
+  scheme: string;
+  tokenConfigured: boolean;
+  urlFingerprint: string | null;
+  hostFingerprint: string | null;
+  rejectionReason?: string | null;
+}
+
 export interface PortfolioDataMeta {
   source: 'turso' | 'sqlite' | 'memory' | 'fallback';
   dbConnected: boolean;
   tursoConfigured: boolean;
+  tursoMeta?: TursoMetaInfo;
   tablesPresent: number;
   schemaTables?: string[];
   counts?: {
@@ -132,11 +141,23 @@ export function PortfolioDataProvider({
             });
             window.clearTimeout(timeoutId);
             if (!res.ok) {
-              const body = (await res.json().catch(() => ({}))) as { error?: string };
+              const body = (await res.json().catch(() => ({}))) as {
+                error?: string;
+                tursoMeta?: TursoMetaInfo;
+              };
               lastError = body.error || `Unable to load database content (${res.status}).`;
               if (res.status >= 500 && attempt < maxAttempts) {
                 await new Promise((r) => setTimeout(r, 350 * attempt));
                 continue;
+              }
+              if (body.tursoMeta) {
+                setData((prev) => ({
+                  ...prev,
+                  dataMeta: {
+                    ...prev.dataMeta,
+                    tursoMeta: body.tursoMeta,
+                  },
+                }));
               }
               setError(lastError);
               return null;
@@ -200,6 +221,7 @@ export function PortfolioDataProvider({
                       source: json.dataMeta.source ?? 'turso',
                       dbConnected: Boolean(json.dataMeta.dbConnected),
                       tursoConfigured: Boolean(json.dataMeta.tursoConfigured),
+                      tursoMeta: json.dataMeta.tursoMeta,
                       tablesPresent: Number(json.dataMeta.tablesPresent ?? 0),
                       schemaTables: Array.isArray(json.dataMeta.schemaTables)
                         ? json.dataMeta.schemaTables

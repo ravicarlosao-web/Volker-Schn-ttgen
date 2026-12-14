@@ -17,7 +17,9 @@ import {
 import {
   cleanEnvValue,
   getTursoCredentials,
+  getTursoDiagnosticsMeta,
   normalizeAssetUrl,
+  type TursoDiagnosticsMeta,
 } from './env.ts';
 
 let clientInstance: Client | null = null;
@@ -45,8 +47,12 @@ export function isPersistenceEnabled(): boolean {
 }
 
 export class DatabaseNotConfiguredError extends Error {
-  constructor() {
-    super('Database not configured');
+  constructor(message?: string) {
+    super(
+      message ||
+        getTursoDiagnosticsMeta().rejectionReason ||
+        'Turso database is not configured (missing TURSO_DATABASE_URL).',
+    );
     this.name = 'DatabaseNotConfiguredError';
   }
 }
@@ -57,17 +63,26 @@ async function ensureDbClient(): Promise<Client> {
   }
   if (clientInstance) return clientInstance;
 
-  const { url: tursoUrl, authToken: tursoToken } = getTursoCredentials();
+  const { url: tursoUrl, authToken: tursoToken, configured } =
+    getTursoCredentials();
 
-  if (tursoUrl && !tursoUrl.startsWith('file:')) {
+  if (configured && tursoUrl) {
     clientInstance = createWebClient({
       url: tursoUrl,
       authToken: tursoToken || undefined,
     });
   } else {
+    if (isServerlessOrProd()) {
+      throw new DatabaseNotConfiguredError();
+    }
     const { createClient } = await import('@libsql/client');
+    const lowerUrl = tursoUrl.toLowerCase();
+    const localUrl =
+      lowerUrl.startsWith('file:') || lowerUrl === ':memory:'
+        ? tursoUrl
+        : 'file:local-studio.db';
     clientInstance = createClient({
-      url: tursoUrl || 'file:local-studio.db',
+      url: localUrl,
     });
   }
 
@@ -80,9 +95,10 @@ export function getDb(): Client {
   }
   if (clientInstance) return clientInstance;
 
-  const { url: tursoUrl, authToken: tursoToken } = getTursoCredentials();
+  const { url: tursoUrl, authToken: tursoToken, configured } =
+    getTursoCredentials();
 
-  if (tursoUrl && !tursoUrl.startsWith('file:')) {
+  if (configured && tursoUrl) {
     clientInstance = createWebClient({
       url: tursoUrl,
       authToken: tursoToken || undefined,
@@ -95,7 +111,7 @@ export function getDb(): Client {
 
 export function sanitizeDbErrorMessage(err: unknown): string {
   if (err instanceof DatabaseNotConfiguredError) {
-    return 'Turso database is not configured (missing TURSO_DATABASE_URL).';
+    return err.message;
   }
   const code =
     err && typeof err === 'object' && 'code' in err
@@ -210,6 +226,7 @@ export async function pingDatabase(): Promise<boolean> {
 export interface DatabaseHealthDiagnostics {
   dbStatus: 'ok' | 'error';
   dbError: string | null;
+  tursoMeta: TursoDiagnosticsMeta;
   tablesPresent: number;
   schemaTables: string[];
   counts: {
@@ -222,10 +239,14 @@ export interface DatabaseHealthDiagnostics {
 }
 
 export async function getDatabaseHealthDiagnostics(): Promise<DatabaseHealthDiagnostics> {
+  const tursoMeta = getTursoDiagnosticsMeta();
   if (!isPersistenceEnabled()) {
     return {
       dbStatus: 'error',
-      dbError: 'Turso database is not configured (missing TURSO_DATABASE_URL).',
+      dbError:
+        tursoMeta.rejectionReason ||
+        'Turso database is not configured (missing TURSO_DATABASE_URL).',
+      tursoMeta,
       tablesPresent: 0,
       schemaTables: [],
       counts: {
@@ -246,6 +267,7 @@ export async function getDatabaseHealthDiagnostics(): Promise<DatabaseHealthDiag
     return {
       dbStatus: 'ok',
       dbError: null,
+      tursoMeta,
       tablesPresent,
       schemaTables,
       counts: {
@@ -258,6 +280,7 @@ export async function getDatabaseHealthDiagnostics(): Promise<DatabaseHealthDiag
     return {
       dbStatus: 'error',
       dbError: sanitizeDbErrorMessage(err),
+      tursoMeta,
       tablesPresent: 0,
       schemaTables: [],
       counts: {
@@ -470,6 +493,7 @@ function createEmptyPortfolioPayload(): PublicPortfolioPayload {
       source: 'memory',
       dbConnected: false,
       tursoConfigured: isTursoCloudConfigured(),
+      tursoMeta: getTursoDiagnosticsMeta(),
       tablesPresent: 0,
       schemaTables: [],
       counts: {
@@ -518,6 +542,7 @@ export interface PortfolioDataMeta {
   source: 'turso' | 'sqlite' | 'memory';
   dbConnected: boolean;
   tursoConfigured: boolean;
+  tursoMeta?: TursoDiagnosticsMeta;
   tablesPresent: number;
   schemaTables?: string[];
   counts?: {
@@ -967,6 +992,7 @@ export async function inspectDatabaseTables(): Promise<DatabaseInspectionReport>
       source: isTursoCloudConfigured() ? 'turso' : 'sqlite',
       dbConnected: true,
       tursoConfigured: isTursoCloudConfigured(),
+      tursoMeta: getTursoDiagnosticsMeta(),
       tablesPresent,
       schemaTables,
       counts: {
@@ -1159,6 +1185,7 @@ export async function getPublicPortfolio(): Promise<PublicPortfolioPayload> {
       source: isTursoCloudConfigured() ? 'turso' : 'sqlite',
       dbConnected: true,
       tursoConfigured: isTursoCloudConfigured(),
+      tursoMeta: getTursoDiagnosticsMeta(),
       tablesPresent,
       schemaTables,
       counts,

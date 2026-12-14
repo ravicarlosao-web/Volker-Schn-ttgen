@@ -280,6 +280,12 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
               <div className="pt-2 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/15 font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3]">
                 <span>SOURCE: {dataMeta.source.toUpperCase()}</span>
                 <span>TABLES: {dataMeta.tablesPresent}/5</span>
+                {dataMeta.tursoMeta?.hostFingerprint && (
+                  <span>DB ID: {dataMeta.tursoMeta.hostFingerprint}</span>
+                )}
+                {dataMeta.tursoMeta?.scheme && (
+                  <span>SCHEME: {dataMeta.tursoMeta.scheme.toUpperCase()}</span>
+                )}
                 <span>CATEGORIES: {categories.length}</span>
                 <span>WORKS: {projects.length}</span>
                 <span>JOURNAL: {journalEntries.length}</span>

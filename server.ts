@@ -64,7 +64,11 @@ import {
   updateSiteImageSetting,
   wipeDatabaseAndDropTables,
 } from './server/db.ts';
-import { cleanEnvValue, normalizeAssetUrl } from './server/env.ts';
+import {
+  cleanEnvValue,
+  getTursoDiagnosticsMeta,
+  normalizeAssetUrl,
+} from './server/env.ts';
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -160,8 +164,9 @@ function handleRouteError(
 ): void {
   if (err instanceof DatabaseNotConfiguredError) {
     res.status(503).json({
-      error: 'Turso database is not configured in server environment variables.',
+      error: err.message,
       code: 'DB_NOT_CONFIGURED',
+      tursoMeta: getTursoDiagnosticsMeta(),
     });
     return;
   }
@@ -174,9 +179,13 @@ function handleRouteError(
 
 function ensureDatabaseAvailable(res: Response): boolean {
   if (!isPersistenceEnabled()) {
+    const tursoMeta = getTursoDiagnosticsMeta();
     res.status(503).json({
-      error: 'Turso database is not configured in server environment variables.',
+      error:
+        tursoMeta.rejectionReason ||
+        'Turso database is not configured in server environment variables.',
       code: 'DB_NOT_CONFIGURED',
+      tursoMeta,
     });
     return false;
   }
@@ -199,6 +208,7 @@ app.get('/api/health', async (_req, res) => {
         cleanEnvValue(process.env.NODE_ENV) ||
         'development',
       turso: isTursoCloudConfigured() ? 'configured' : 'missing',
+      tursoMeta: dbDiag.tursoMeta,
       dbStatus: dbDiag.dbStatus,
       ...(dbDiag.dbError ? { dbError: dbDiag.dbError } : {}),
       tablesPresent: dbDiag.tablesPresent,
@@ -229,14 +239,16 @@ app.get('/api/portfolio', async (_req, res) => {
     console.error('[api/portfolio] Failed to load portfolio from database:', err);
     if (err instanceof DatabaseNotConfiguredError) {
       res.status(503).json({
-        error: 'Turso database is not configured in server environment variables.',
+        error: err.message,
         code: 'DB_NOT_CONFIGURED',
+        tursoMeta: getTursoDiagnosticsMeta(),
       });
       return;
     }
     res.status(503).json({
       error: `Unable to load portfolio from database (${sanitizeDbErrorMessage(err)}).`,
       code: 'DB_QUERY_FAILED',
+      tursoMeta: getTursoDiagnosticsMeta(),
     });
   }
 });

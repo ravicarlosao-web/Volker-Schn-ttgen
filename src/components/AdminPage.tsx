@@ -2304,6 +2304,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 {portfolioError
                   ? 'DATABASE CONNECTION ERROR'
                   : `TURSO CONNECTED (${dataMeta.tablesPresent}/5 TABLES FOUND)`}
+                {dataMeta.tursoMeta?.hostFingerprint
+                  ? ` · DB ID ${dataMeta.tursoMeta.hostFingerprint.toUpperCase()}`
+                  : ''}
+                {dataMeta.tursoMeta?.scheme
+                  ? ` · ${dataMeta.tursoMeta.scheme.toUpperCase()}`
+                  : ''}
               </span>
               <p className="text-[13px] leading-[1.5]">
                 {portfolioError
