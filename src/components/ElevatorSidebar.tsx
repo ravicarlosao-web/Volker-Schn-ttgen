@@ -1,4 +1,6 @@
-import { motion } from 'motion/react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Menu, X } from 'lucide-react';
 import { ELEVATOR_FLOORS, type FloorItem } from '../data/formtectureData';
 import { type Language, useLanguage } from '../i18n/LanguageContext';
 import { UI_TRANSLATIONS } from '../i18n/translations';
@@ -24,6 +26,26 @@ export function ElevatorSidebar({
   const t = UI_TRANSLATIONS[language].sidebar;
   const currentFloor =
     ELEVATOR_FLOORS.find((f) => f.id === activeFloor) ?? ELEVATOR_FLOORS[0];
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [drawerOpen]);
+
+  const handleMobileSelect = (floorId: FloorItem['id']) => {
+    setDrawerOpen(false);
+    onSelectFloor(floorId);
+  };
 
   return (
     <>
@@ -115,8 +137,9 @@ export function ElevatorSidebar({
         </div>
       </motion.aside>
 
-      {/* Mobile Compact Sticky Floor Bar */}
-      <motion.header
+      {/* Mobile Compact 3-Bar Menu Trigger (Menu opens on the side only after click) */}
+      <motion.button
+        type="button"
         initial={delayReveal ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         transition={
@@ -124,66 +147,127 @@ export function ElevatorSidebar({
             ? { delay: 2.9, duration: 0.95, ease: [0.16, 1, 0.3, 1] }
             : { duration: 0 }
         }
-        className="md:hidden fixed top-0 left-0 right-0 z-40 h-[50px] bg-white/95 backdrop-blur-sm border-b border-black/15 px-3 sm:px-4 flex items-center justify-between gap-2"
+        onClick={() => setDrawerOpen(true)}
+        aria-label={t.ariaNav}
+        aria-expanded={drawerOpen}
+        className="md:hidden fixed top-4 left-4 z-40 w-11 h-11 bg-white/95 backdrop-blur-xs border border-black/20 text-black hover:bg-black hover:text-white transition-colors flex items-center justify-center shadow-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
       >
-        <button
-          type="button"
-          onClick={() => onSelectFloor('index')}
-          className="text-[16px] font-semibold tracking-tight text-black whitespace-nowrap shrink-0 cursor-pointer"
-          aria-label={t.ariaHome}
-        >
-          VS.
-        </button>
+        <Menu className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
+      </motion.button>
 
-        <nav
-          aria-label={t.ariaNav}
-          className="flex items-center gap-0.5 overflow-x-auto no-scrollbar"
-        >
-          {ELEVATOR_FLOORS.map((floor) => {
-            const isActive = floor.id === activeFloor;
-            return (
-              <button
-                key={floor.id}
-                type="button"
-                onClick={() => onSelectFloor(floor.id)}
-                className={`px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-black text-white font-medium'
-                    : 'text-[#666666] hover:text-black'
-                }`}
-              >
-                {t.floors[floor.id]}
-              </button>
-            );
-          })}
-        </nav>
+      {/* Mobile Slide-Out Side Navigation Drawer (appears on click of the 3-bar icon) */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <div className="md:hidden fixed inset-0 z-50 flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              onClick={() => setDrawerOpen(false)}
+              aria-hidden="true"
+              className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+            />
 
-        <div
-          role="group"
-          aria-label="Language"
-          className="flex items-center border border-black/20 divide-x divide-black/20 shrink-0"
-        >
-          {LANGUAGES.map((item) => {
-            const active = language === item.code;
-            return (
-              <button
-                key={item.code}
-                type="button"
-                onClick={() => setLanguage(item.code)}
-                aria-label={item.aria}
-                aria-pressed={active}
-                className={`px-1.5 py-0.5 font-mono text-[10px] tracking-[0.04em] uppercase transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-black text-white font-medium'
-                    : 'bg-white text-[#666666] hover:text-black'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </motion.header>
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              aria-label={t.ariaNav}
+              className="relative z-10 w-[268px] max-w-[82vw] h-full bg-white text-black border-r border-black/20 flex flex-col justify-between p-6 select-none"
+            >
+              <div className="flex items-center justify-between pb-5 border-b border-black/15">
+                <button
+                  type="button"
+                  onClick={() => handleMobileSelect('index')}
+                  className="text-[18px] font-semibold tracking-tight text-black cursor-pointer"
+                  aria-label={t.ariaHome}
+                >
+                  VS.
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="w-10 h-10 flex items-center justify-center border border-black/20 text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              </div>
+
+              <nav className="flex-1 py-6 flex flex-col justify-center">
+                <div className="border-b border-black/15">
+                  {ELEVATOR_FLOORS.map((floor) => {
+                    const isActive = floor.id === activeFloor;
+                    return (
+                      <button
+                        key={floor.id}
+                        type="button"
+                        onClick={() => handleMobileSelect(floor.id)}
+                        aria-current={isActive ? 'location' : undefined}
+                        className={`w-full border-t border-black/15 py-4 px-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-black text-white'
+                            : 'text-black hover:bg-black/[0.04]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`font-mono text-[10px] tabular-nums w-6 ${
+                              isActive ? 'text-white/75' : 'text-[#666666]'
+                            }`}
+                          >
+                            {floor.code}
+                          </span>
+                          <span className="font-mono text-[11px] tracking-[0.12em] uppercase truncate">
+                            {t.floors[floor.id]}
+                          </span>
+                        </span>
+                        <span
+                          className={`font-mono text-[10px] tabular-nums ${
+                            isActive ? 'text-white/75' : 'text-[#666666]'
+                          }`}
+                        >
+                          {floor.elevation}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </nav>
+
+              <div className="pt-5 border-t border-black/15 space-y-3">
+                <div
+                  role="group"
+                  aria-label="Language"
+                  className="grid grid-cols-3 border border-black/20 divide-x divide-black/20"
+                >
+                  {LANGUAGES.map((item) => {
+                    const active = language === item.code;
+                    return (
+                      <button
+                        key={item.code}
+                        type="button"
+                        onClick={() => setLanguage(item.code)}
+                        aria-label={item.aria}
+                        aria-pressed={active}
+                        className={`py-2.5 font-mono text-[10px] tracking-[0.08em] uppercase transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-black text-white font-medium'
+                            : 'bg-white text-[#666666] hover:text-black'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

@@ -54,16 +54,16 @@ export function JournalDetailPage({
       : entry;
 
   return (
-    <article className="bg-white text-black pt-[74px] md:pt-8 px-5 sm:px-8 lg:px-12">
+    <article className="bg-white text-black pt-6 sm:pt-8 px-4 sm:px-8 lg:px-12">
       <div className="max-w-[1320px] mx-auto">
         {/* Top Category / Date Eyebrow Rule */}
         <RevealLine>
-          <div className="flex items-center gap-5 pb-8 lg:pb-10">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
+          <div className="pl-14 md:pl-0 flex items-center gap-3 sm:gap-5 pb-6 sm:pb-8 lg:pb-10">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-black whitespace-nowrap">
               {t.categories[loc.category]}
             </span>
             <div className="h-px flex-1 bg-black/20" />
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#666666] tabular-nums whitespace-nowrap">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-[#666666] tabular-nums whitespace-nowrap">
               {loc.date}
             </span>
           </div>
@@ -71,16 +71,16 @@ export function JournalDetailPage({
 
         {/* Monumental Editorial Title */}
         <RevealLine delay={0.05}>
-          <h1 className="font-normal text-black tracking-[-0.03em] leading-[1.03] text-[clamp(1.95rem,4.8vw,4rem)] max-w-[960px] text-balance">
+          <h1 className="font-normal text-black tracking-[-0.03em] leading-[1.04] text-[clamp(1.75rem,4.8vw,4rem)] max-w-[960px] text-balance">
             {loc.title}
           </h1>
         </RevealLine>
 
         {/* Offset Lead Summary on Right */}
-        <div className="mt-8 lg:mt-10 pb-10 border-b-2 border-black grid grid-cols-1 lg:grid-cols-12">
+        <div className="mt-6 sm:mt-8 lg:mt-10 pb-8 sm:pb-10 border-b-2 border-black grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-start-7 lg:col-span-6">
             <RevealBlock delay={0.1}>
-              <p className="text-[17px] sm:text-[20px] lg:text-[21px] leading-[1.36] font-normal tracking-[-0.015em] text-black">
+              <p className="text-[16px] sm:text-[20px] lg:text-[21px] leading-[1.38] font-normal tracking-[-0.015em] text-black">
                 {loc.subtitle}
               </p>
             </RevealBlock>

@@ -97,26 +97,26 @@ export function ContactFooterSection({
     <footer
       id="contact"
       data-floor="contact"
-      className="bg-white text-black pt-20 lg:pt-28 pb-10 px-5 sm:px-8 lg:px-12 border-t border-black/15"
+      className="bg-white text-black pt-14 sm:pt-20 lg:pt-28 pb-10 px-4 sm:px-8 lg:px-12 border-t border-black/15"
     >
       <div className="max-w-[1320px] mx-auto">
         {/* Eyebrow Rule */}
         <RevealLine>
-          <div className="flex items-center gap-5">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
+          <div className="flex items-center gap-3 sm:gap-5">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-black whitespace-nowrap">
               {t.eyebrow}
             </span>
             <div className="h-px flex-1 bg-black/20" />
-            <span className="font-mono text-[11px] tracking-[0.08em] text-[#666666] tabular-nums">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.08em] text-[#666666] tabular-nums shrink-0">
               -7.20
             </span>
           </div>
         </RevealLine>
 
         {/* Section Header */}
-        <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="mt-6 sm:mt-8 pb-6 sm:pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
+            <h2 className="text-[28px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
               {t.title}
             </h2>
           </RevealLine>
@@ -319,7 +319,7 @@ export function ContactFooterSection({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="min-w-[230px] inline-flex items-center justify-between gap-6 border border-black/35 px-6 py-4 font-mono text-[11px] tracking-[0.14em] uppercase text-black hover:bg-black hover:text-white transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-black disabled:opacity-50"
+                      className="w-full sm:w-auto sm:min-w-[230px] inline-flex items-center justify-between gap-6 border border-black/35 px-6 py-4 font-mono text-[11px] tracking-[0.14em] uppercase text-black hover:bg-black hover:text-white transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-black disabled:opacity-50"
                     >
                       <span>{t.form.submitBtn}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -347,11 +347,11 @@ export function ContactFooterSection({
                       <button
                         type="button"
                         onClick={handleCopyEmail}
-                        className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/30 font-mono text-[12px] tracking-[0.06em] uppercase text-black hover:border-black transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-black"
+                        className="inline-flex items-center gap-2.5 pb-1.5 border-b border-black/30 font-mono text-[11px] sm:text-[12px] tracking-[0.06em] uppercase text-black hover:border-black transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-black break-all text-left"
                       >
                         <span>{contactEmail}</span>
                         {copiedEmail ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-black">
+                          <span className="inline-flex items-center gap-1 text-[10px] text-black shrink-0">
                             <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
                             {t.copiedLabel}
                           </span>

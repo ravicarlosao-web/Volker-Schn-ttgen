@@ -160,13 +160,27 @@ function StudioVideoStage({
     offset: ['start 0.95', 'end 0.05'],
   });
 
+  const [isSmallScreen, setIsSmallScreen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
+  useEffect(() => {
+    const check = () => setIsSmallScreen(window.innerWidth < 640);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
   const scrollOpenness = useTransform(
     scrollYProgress,
     [0, 0.28, 0.72, 0.98],
     [0, 1, 1, 0],
   );
   const opennessMV = useMotionValue(0);
-  const sideBarWidth = useTransform(opennessMV, [0, 1], ['50%', '16%']);
+  const sideBarWidth = useTransform(
+    opennessMV,
+    [0, 1],
+    ['50%', isSmallScreen ? '6%' : '16%'],
+  );
 
   const applyVideoForOpenness = useCallback(
     (rawOpenness: number) => {
@@ -518,13 +532,13 @@ function StudioVideoStage({
   );
 
   return (
-    <div className="mt-12 lg:mt-14">
+    <div className="mt-10 sm:mt-12 lg:mt-14">
       <div
         ref={stageRef}
-        className="relative w-full aspect-[16/8.2] min-h-[300px] sm:min-h-[430px] bg-black border border-white/20 overflow-hidden select-none"
+        className="relative w-full aspect-video sm:aspect-[16/8.2] min-h-[200px] sm:min-h-[430px] bg-black border border-white/20 overflow-hidden select-none"
       >
         {/* Direct Embedded YouTube Player */}
-        <div className="absolute inset-0 z-[1] px-[16%] bg-black">
+        <div className="absolute inset-0 z-[1] px-[6%] sm:px-[16%] bg-black">
           <iframe
             ref={iframeRef}
             id="vs-studio-youtube-player"
@@ -543,9 +557,9 @@ function StudioVideoStage({
           onClick={toggleManualClosed}
           aria-label={manualClosed ? openShuttersAria : closeShuttersAria}
           style={{ width: sideBarWidth }}
-          className="absolute left-0 top-0 bottom-0 z-10 bg-black border-r border-white/60 flex items-end justify-end p-4 sm:p-5 overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+          className="absolute left-0 top-0 bottom-0 z-10 bg-black border-r border-white/60 flex items-end justify-end p-2.5 sm:p-5 overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
         >
-          <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.14em] uppercase text-white whitespace-nowrap">
+          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-white whitespace-nowrap">
             {groundFloorLabel}
           </span>
         </motion.button>
@@ -556,9 +570,9 @@ function StudioVideoStage({
           onClick={toggleManualClosed}
           aria-label={manualClosed ? openShuttersAria : closeShuttersAria}
           style={{ width: sideBarWidth }}
-          className="absolute right-0 top-0 bottom-0 z-10 bg-black border-l border-white/60 flex items-end justify-start p-4 sm:p-5 overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+          className="absolute right-0 top-0 bottom-0 z-10 bg-black border-l border-white/60 flex items-end justify-start p-2.5 sm:p-5 overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
         >
-          <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.08em] text-white tabular-nums whitespace-nowrap">
+          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.06em] sm:tracking-[0.08em] text-white tabular-nums whitespace-nowrap">
             ±0.00
           </span>
         </motion.button>
@@ -661,26 +675,26 @@ export function StudioSection() {
     <section
       id="studio"
       data-floor="studio"
-      className="bg-black text-white py-20 lg:py-28 px-5 sm:px-8 lg:px-12"
+      className="bg-black text-white py-14 sm:py-20 lg:py-28 px-4 sm:px-8 lg:px-12"
     >
       <div className="max-w-[1320px] mx-auto">
         {/* Eyebrow Rule */}
         <RevealLine>
-          <div className="flex items-center gap-5">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white whitespace-nowrap">
+          <div className="flex items-center gap-3 sm:gap-5">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-white whitespace-nowrap">
               {t.eyebrow}
             </span>
             <div className="h-px flex-1 bg-white/25" />
-            <span className="font-mono text-[11px] tracking-[0.08em] text-[#A3A3A3] tabular-nums">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.08em] text-[#A3A3A3] tabular-nums shrink-0">
               ±0.00
             </span>
           </div>
         </RevealLine>
 
         {/* Section Header */}
-        <div className="mt-8 pb-7 border-b-2 border-white flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="mt-6 sm:mt-8 pb-6 sm:pb-7 border-b-2 border-white flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-white">
+            <h2 className="text-[28px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-white">
               {t.title}
             </h2>
           </RevealLine>
@@ -696,7 +710,7 @@ export function StudioSection() {
         {/* Official Biography Statement */}
         {bioStatement && (
           <RevealBlock delay={0.08}>
-            <p className="mt-10 lg:mt-12 text-[18px] sm:text-[23px] lg:text-[27px] leading-[1.28] tracking-[-0.018em] font-normal text-white max-w-[840px] text-balance">
+            <p className="mt-8 sm:mt-10 lg:mt-12 text-[17px] sm:text-[23px] lg:text-[27px] leading-[1.32] sm:leading-[1.28] tracking-[-0.018em] font-normal text-white max-w-[840px] text-balance">
               {bioStatement}
             </p>
           </RevealBlock>
@@ -704,7 +718,7 @@ export function StudioSection() {
 
         {/* 4-Column Factual Milestones with Numeric Count-Up */}
         {localizedStats.length > 0 && (
-          <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
+          <div className="mt-10 sm:mt-12 grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 lg:gap-10">
             {localizedStats.map((stat, idx) => (
               <div key={`${stat.value}-${idx}`} className="border-t border-white/20 pt-4">
                 <div className="flex items-baseline">

@@ -14,8 +14,6 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  Layers,
-  Maximize2,
   Minus,
   Plus,
   RotateCcw,
@@ -111,7 +109,7 @@ export function ArtworkGalleryStage({
     const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
     const delta = endX - touchStartXRef.current;
     touchStartXRef.current = null;
-    if (Math.abs(delta) > 42) {
+    if (Math.abs(delta) > 36) {
       if (delta > 0) goPrev();
       else goNext();
     }
@@ -132,13 +130,13 @@ export function ArtworkGalleryStage({
 
   return (
     <>
-      <div className="mt-10">
-        {/* Main Inline Slide Viewport (adapts responsively to vertical vs horizontal orientation) */}
+      <div className="mt-8 sm:mt-10">
+        {/* Pure Uncluttered Photograph Viewport (invisible edge + center zones keep photos the focus) */}
         <div
           className={
             isVerticalPrimary
-              ? 'relative w-full overflow-hidden bg-[#F4F4F4] py-4 sm:py-6 px-3 sm:px-6 group select-none'
-              : 'relative aspect-[16/10] max-h-[78vh] w-full overflow-hidden bg-[#F2F2F2] group select-none'
+              ? 'relative w-full overflow-hidden bg-[#F4F4F4] py-4 sm:py-6 px-3 sm:px-6 select-none'
+              : 'relative aspect-[4/3] sm:aspect-[16/10] max-h-[78vh] w-full overflow-hidden bg-[#F2F2F2] select-none'
           }
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
@@ -146,7 +144,7 @@ export function ArtworkGalleryStage({
           <div
             className={
               isVerticalPrimary
-                ? 'relative aspect-[3/4] w-full max-w-[360px] sm:max-w-[440px] md:max-w-[490px] lg:max-w-[520px] max-h-[76vh] mx-auto overflow-hidden bg-[#EAEAEA]'
+                ? 'relative aspect-[3/4] w-full max-w-[340px] sm:max-w-[440px] md:max-w-[490px] lg:max-w-[520px] max-h-[76vh] mx-auto overflow-hidden bg-[#EAEAEA]'
                 : 'relative w-full h-full overflow-hidden'
             }
           >
@@ -182,107 +180,72 @@ export function ArtworkGalleryStage({
                 />
               </motion.div>
             </AnimatePresence>
-
-            {/* Subtle Gradient Vignette along Bottom for Clean Legibility of Center Prompt */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/35 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-            />
           </div>
 
-          {/* Left Lateral Click Zone (Previous Photograph) */}
+          {/* Invisible Left Lateral Click Zone (Previous Photograph) */}
           {count > 1 && (
             <button
               type="button"
               onClick={goPrev}
               aria-label={gt.prevPhoto}
-              className="absolute inset-y-0 left-0 w-[18%] sm:w-[15%] z-10 flex items-center justify-start pl-3 sm:pl-5 cursor-pointer group/prev focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-black"
-            >
-              <span className="w-11 h-11 flex items-center justify-center bg-white/90 text-black border border-black/20 transition-all duration-200 group-hover/prev:bg-black group-hover/prev:text-white group-hover/prev:border-black shadow-sm">
-                <ChevronLeft className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
-              </span>
-            </button>
+              className="absolute inset-y-0 left-0 w-[18%] sm:w-[15%] z-10 cursor-w-resize focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-black"
+            />
           )}
 
-          {/* Center Click Zone (Opens 3D Gallery Carousel) */}
+          {/* Invisible Center Click Zone (Opens 3D Gallery Carousel implicitly) */}
           <button
             type="button"
             onClick={() => onOpen3D(safeIndex)}
-            aria-label={gt.clickCenterHint}
+            aria-label={`${title} — ${gt.open3d}`}
             className={`absolute inset-y-0 ${
               count > 1 ? 'left-[18%] right-[18%] sm:left-[15%] sm:right-[15%]' : 'inset-x-0'
-            } z-10 flex items-end justify-center pb-5 sm:pb-7 cursor-pointer group/center focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white`}
-          >
-            <span className="inline-flex items-center gap-2 px-3.5 py-2 bg-white/92 text-black border border-black/20 font-mono text-[10px] tracking-[0.14em] uppercase transition-all duration-200 opacity-90 sm:opacity-0 sm:translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible/center:opacity-100 group-focus-visible/center:translate-y-0 group-hover/center:bg-black group-hover/center:text-white group-hover/center:border-black shadow-sm">
-              <Layers className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-              <span>{gt.clickCenterHint}</span>
-            </span>
-          </button>
+            } z-10 cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white`}
+          />
 
-          {/* Right Lateral Click Zone (Next Photograph) */}
+          {/* Invisible Right Lateral Click Zone (Next Photograph) */}
           {count > 1 && (
             <button
               type="button"
               onClick={goNext}
               aria-label={gt.nextPhoto}
-              className="absolute inset-y-0 right-0 w-[18%] sm:w-[15%] z-10 flex items-center justify-end pr-3 sm:pr-5 cursor-pointer group/next focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-black"
-            >
-              <span className="w-11 h-11 flex items-center justify-center bg-white/90 text-black border border-black/20 transition-all duration-200 group-hover/next:bg-black group-hover/next:text-white group-hover/next:border-black shadow-sm">
-                <ChevronRight className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
-              </span>
-            </button>
+              className="absolute inset-y-0 right-0 w-[18%] sm:w-[15%] z-10 cursor-e-resize focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-black"
+            />
           )}
         </div>
 
-        {/* Architectural Control & Filmstrip Bar Under Slide */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 font-mono text-[11px] tracking-[0.12em] uppercase text-[#595959] tabular-nums">
-            <span className="text-black">
+        {/* Quiet Multi-Photo Strip (no cluttered action bars or label noise) */}
+        {count > 1 && (
+          <div className="mt-3.5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {safePhotos.map((src, idx) => {
+                const isActive = idx === safeIndex;
+                return (
+                  <button
+                    key={`${src}-${idx}`}
+                    type="button"
+                    onClick={() => selectIndex(idx)}
+                    aria-label={`${gt.plateLabel} ${idx + 1}`}
+                    aria-current={isActive ? 'true' : undefined}
+                    className={`relative shrink-0 w-16 h-12 sm:w-20 sm:h-14 overflow-hidden bg-[#F2F2F2] transition-all duration-200 cursor-pointer border ${
+                      isActive
+                        ? 'border-black opacity-100'
+                        : 'border-black/15 opacity-55 hover:opacity-90 hover:border-black/40'
+                    }`}
+                  >
+                    <ArchitecturalImage
+                      src={src}
+                      alt={`${title} — ${idx + 1}`}
+                      fallbackTitle={`${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="shrink-0 font-mono text-[10px] tracking-[0.12em] text-[#595959] tabular-nums">
               {formatNum(safeIndex)} / {String(count).padStart(2, '0')}
             </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {gt.plateLabel} {formatNum(safeIndex)}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onOpen3D(safeIndex)}
-            className="inline-flex items-center gap-2 border border-black/25 hover:border-black px-3.5 py-2 font-mono text-[10px] tracking-[0.14em] uppercase text-black hover:bg-black hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Layers className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-            <span>{gt.open3d}</span>
-          </button>
-        </div>
-
-        {/* Multi-Photo Strip (when artwork has >1 photograph) */}
-        {count > 1 && (
-          <div className="mt-4 flex items-center gap-2.5 overflow-x-auto pb-1">
-            {safePhotos.map((src, idx) => {
-              const isActive = idx === safeIndex;
-              return (
-                <button
-                  key={`${src}-${idx}`}
-                  type="button"
-                  onClick={() => selectIndex(idx)}
-                  aria-label={`${gt.plateLabel} ${idx + 1}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  className={`relative shrink-0 w-20 h-14 overflow-hidden bg-[#F2F2F2] transition-all duration-200 cursor-pointer border ${
-                    isActive
-                      ? 'border-black opacity-100'
-                      : 'border-black/15 opacity-55 hover:opacity-90 hover:border-black/40'
-                  }`}
-                >
-                  <ArchitecturalImage
-                    src={src}
-                    alt={`${title} — ${idx + 1}`}
-                    fallbackTitle={`${idx + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              );
-            })}
           </div>
         )}
       </div>
@@ -340,7 +303,7 @@ function Artwork3DGalleryModal({
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
-    height: typeof window !== 'undefined' ? window.innerHeight * 0.72 : 680,
+    height: typeof window !== 'undefined' ? window.innerHeight * 0.78 : 680,
   });
   const stageWidth = stageSize.width;
   const stageHeight = stageSize.height;
@@ -350,6 +313,7 @@ function Artwork3DGalleryModal({
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
     null,
   );
+  const touchSwipeStartXRef = useRef<number | null>(null);
   const didDragRef = useRef(false);
   const lastWheelAtRef = useRef(0);
 
@@ -398,7 +362,7 @@ function Artwork3DGalleryModal({
     const update = () =>
       setStageSize({
         width: el.clientWidth || window.innerWidth,
-        height: el.clientHeight || window.innerHeight * 0.72,
+        height: el.clientHeight || window.innerHeight * 0.78,
       });
     update();
     const ro = new ResizeObserver(update);
@@ -451,8 +415,8 @@ function Artwork3DGalleryModal({
   const handleCarouselPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (viewMode !== 'carousel') return;
 
-    // Subtle 3D tilt following cursor over stage
-    if (!shouldReduceMotion && stageRef.current) {
+    // Subtle 3D tilt following pointer on desktop
+    if (!shouldReduceMotion && stageRef.current && stageWidth >= 640) {
       const rect = stageRef.current.getBoundingClientRect();
       const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
       const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
@@ -461,7 +425,8 @@ function Artwork3DGalleryModal({
 
     if (!dragStartRef.current) return;
     const dx = e.clientX - dragStartRef.current.x;
-    if (Math.abs(dx) > 48 && count > 1) {
+    const threshold = stageWidth < 640 ? 28 : 48;
+    if (Math.abs(dx) > threshold && count > 1) {
       didDragRef.current = true;
       if (dx > 0) goPrev();
       else goNext();
@@ -471,6 +436,24 @@ function Artwork3DGalleryModal({
 
   const handleCarouselPointerUp = () => {
     dragStartRef.current = null;
+  };
+
+  const handleStageTouchStart = (e: ReactTouchEvent<HTMLDivElement>) => {
+    touchSwipeStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleStageTouchEnd = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (viewMode !== 'carousel' || touchSwipeStartXRef.current === null || count <= 1) {
+      return;
+    }
+    const endX = e.changedTouches[0]?.clientX ?? touchSwipeStartXRef.current;
+    const delta = endX - touchSwipeStartXRef.current;
+    touchSwipeStartXRef.current = null;
+    if (Math.abs(delta) > 32) {
+      didDragRef.current = true;
+      if (delta > 0) goPrev();
+      else goNext();
+    }
   };
 
   // Detail zoom drag panning
@@ -492,7 +475,7 @@ function Artwork3DGalleryModal({
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
       didDragRef.current = true;
     }
-    const maxPanX = stageWidth * 0.38 * (zoom - 1);
+    const maxPanX = stageWidth * 0.42 * (zoom - 1);
     const maxPanY = 260 * (zoom - 1);
     setPan({
       x: Math.max(-maxPanX, Math.min(maxPanX, dragStartRef.current.panX + dx)),
@@ -527,24 +510,31 @@ function Artwork3DGalleryModal({
 
   // Responsive card dimensions and spacing for the 3D spatial corridor
   const isMobile = stageWidth < 640;
-  const isVerticalModal = orientation === 'vertical';
-  const maxCardHeight = Math.max(220, Math.round(stageHeight * 0.7));
+  const activeSrc = photos[safeIndex] ?? '';
+  const activePortrait = portraitBySrc[activeSrc];
+  const isVerticalModal =
+    activePortrait !== undefined ? activePortrait : orientation === 'vertical';
+
+  const maxCardHeight = Math.max(
+    240,
+    Math.round(stageHeight * (isMobile ? 0.8 : 0.74)),
+  );
   const centerCardWidth = isVerticalModal
     ? isMobile
-      ? Math.min(stageWidth - 84, Math.round(maxCardHeight * 0.75), 300)
-      : Math.min(stageWidth * 0.34, Math.round(maxCardHeight * 0.75), 420)
+      ? Math.min(stageWidth - 68, Math.round(maxCardHeight * 0.75), 320)
+      : Math.min(stageWidth * 0.36, Math.round(maxCardHeight * 0.75), 440)
     : isMobile
-      ? Math.min(stageWidth - 56, 330)
-      : Math.min(stageWidth * 0.52, Math.round(maxCardHeight / 0.64), 680);
+      ? Math.min(stageWidth - 44, 360)
+      : Math.min(stageWidth * 0.56, Math.round(maxCardHeight / 0.65), 720);
   const centerCardHeight = isVerticalModal
     ? Math.min(maxCardHeight, Math.round(centerCardWidth / 0.75))
-    : Math.min(maxCardHeight, Math.round(centerCardWidth * 0.64));
+    : Math.min(maxCardHeight, Math.round(centerCardWidth * 0.65));
   const lateralStep = isVerticalModal
     ? isMobile
-      ? centerCardWidth * 0.86
+      ? centerCardWidth * 0.84
       : centerCardWidth * 0.94
     : isMobile
-      ? centerCardWidth * 0.72
+      ? centerCardWidth * 0.74
       : centerCardWidth * 0.68;
 
   const getSignedOffset = (index: number) => {
@@ -573,45 +563,50 @@ function Artwork3DGalleryModal({
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(255,255,255,0.08)_0%,rgba(8,8,8,0.92)_64%,#050505_100%)]"
       />
 
-      {/* Top Architectural Header Bar */}
-      <header className="relative z-20 flex items-center justify-between gap-4 px-5 sm:px-8 lg:px-10 py-4 sm:py-5 border-b border-white/12">
-        <div className="min-w-0 flex items-center gap-3 sm:gap-4">
-          <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.14em] uppercase text-white/60 tabular-nums shrink-0">
-            {floor}
-          </span>
-          <span className="text-white/25" aria-hidden="true">
-            /
-          </span>
-          <h2 className="text-[14px] sm:text-[16px] font-normal tracking-[-0.015em] text-white truncate">
-            {title}
-          </h2>
-          <span className="hidden md:inline font-mono text-[10px] tracking-[0.12em] uppercase text-white/50 tabular-nums shrink-0">
-            {year}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
+      {/* Minimal Top Gallery Bar (zero visible text on mobile so photography is pure) */}
+      <header className="relative z-20 flex items-center justify-between gap-4 px-4 sm:px-8 lg:px-10 py-3 sm:py-4 border-b border-transparent sm:border-white/10">
+        <div className="flex items-center gap-3 min-w-0">
           {viewMode === 'detail' && (
             <button
               type="button"
               onClick={exitDetailMode}
-              className="inline-flex items-center gap-2 border border-white/25 hover:border-white px-3.5 py-2 font-mono text-[10px] tracking-[0.14em] uppercase text-white hover:bg-white hover:text-black transition-colors cursor-pointer whitespace-nowrap"
+              aria-label={gt.backTo3d}
+              className="w-11 h-11 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 inline-flex items-center justify-center gap-2 border border-white/20 sm:border-white/25 hover:border-white text-white hover:bg-white hover:text-black transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-              <span>{gt.backTo3d}</span>
+              <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden sm:inline font-mono text-[10px] tracking-[0.14em] uppercase whitespace-nowrap">
+                {gt.backTo3d}
+              </span>
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={gt.closeGallery}
-            className="inline-flex items-center gap-2 border border-white/25 hover:border-white px-3.5 py-2 min-h-[40px] font-mono text-[10px] tracking-[0.14em] uppercase text-white hover:bg-white hover:text-black transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span className="hidden sm:inline">{gt.closeGallery}</span>
-            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          <div className="hidden sm:flex min-w-0 items-center gap-3">
+            <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-white/55 tabular-nums shrink-0">
+              {floor}
+            </span>
+            <span className="text-white/25" aria-hidden="true">
+              /
+            </span>
+            <h2 className="text-[14px] font-normal tracking-[-0.015em] text-white/85 truncate">
+              {title}
+            </h2>
+            <span className="hidden md:inline font-mono text-[10px] tracking-[0.12em] uppercase text-white/45 tabular-nums shrink-0">
+              {year}
+            </span>
+          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={gt.closeGallery}
+          className="w-11 h-11 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 inline-flex items-center justify-center gap-2 border border-white/20 sm:border-white/25 hover:border-white text-white hover:bg-white hover:text-black transition-colors cursor-pointer shrink-0"
+        >
+          <span className="hidden sm:inline font-mono text-[10px] tracking-[0.14em] uppercase whitespace-nowrap">
+            {gt.closeGallery}
+          </span>
+          <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+        </button>
       </header>
 
       {/* Main Viewport: Either 3D Gallery Carousel OR Detailed Photo Inspection */}
@@ -621,11 +616,13 @@ function Artwork3DGalleryModal({
         onPointerDown={handleCarouselPointerDown}
         onPointerMove={handleCarouselPointerMove}
         onPointerUp={handleCarouselPointerUp}
+        onTouchStart={handleStageTouchStart}
+        onTouchEnd={handleStageTouchEnd}
         onPointerLeave={() => {
           handleCarouselPointerUp();
           setTilt({ rx: 0, ry: 0 });
         }}
-        className="relative z-10 flex-1 flex items-center justify-center overflow-hidden"
+        className="relative z-10 flex-1 flex items-center justify-center overflow-hidden touch-pan-y"
       >
         {viewMode === 'carousel' ? (
           <>
@@ -652,7 +649,7 @@ function Artwork3DGalleryModal({
 
                   const isCenter = offset === 0;
                   const x = offset * lateralStep;
-                  const z = -absOffset * (isMobile ? 170 : 230);
+                  const z = -absOffset * (isMobile ? 165 : 230);
                   const rotateY = isCenter
                     ? shouldReduceMotion
                       ? 0
@@ -704,13 +701,13 @@ function Artwork3DGalleryModal({
                         }}
                         aria-label={
                           isCenter
-                            ? `${title} — ${gt.carouselCenterHint}`
+                            ? `${title} — ${gt.inspectDetail}`
                             : `${gt.plateLabel} ${idx + 1}`
                         }
-                        className={`relative w-full h-full overflow-hidden bg-[#141414] cursor-pointer block text-left group focus-visible:outline-2 focus-visible:outline-white transition-[border-color] duration-300 ${
+                        className={`relative w-full h-full overflow-hidden bg-[#111111] cursor-pointer block focus-visible:outline-2 focus-visible:outline-white transition-[border-color] duration-300 ${
                           isCenter
-                            ? 'border border-white/35 shadow-[0_30px_90px_rgba(0,0,0,0.85)]'
-                            : 'border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.65)] hover:border-white/40'
+                            ? 'border border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.85)]'
+                            : 'border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.65)] hover:border-white/35'
                         }`}
                       >
                         <ArchitecturalImage
@@ -722,27 +719,9 @@ function Artwork3DGalleryModal({
                             portraitBySrc[src] === undefined ||
                             portraitBySrc[src] === isVerticalModal
                               ? 'object-cover'
-                              : 'object-contain bg-[#111111]'
+                              : 'object-contain bg-[#0E0E0E]'
                           }`}
                         />
-
-                        {/* Architectural Frame Number & Inspect Prompt on Center Panel */}
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 sm:p-4 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex items-end justify-between gap-3">
-                          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-white/80 tabular-nums">
-                            {gt.plateLabel} {formatNum(idx)}
-                          </span>
-
-                          {isCenter && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white text-black font-mono text-[9.5px] tracking-[0.14em] uppercase">
-                              <Maximize2
-                                className="w-3 h-3"
-                                strokeWidth={1.6}
-                                aria-hidden="true"
-                              />
-                              <span>{gt.inspectDetail}</span>
-                            </span>
-                          )}
-                        </div>
                       </button>
 
                       {/* Ground Plane Shadow */}
@@ -756,14 +735,14 @@ function Artwork3DGalleryModal({
               </div>
             </div>
 
-            {/* Lateral 3D Carousel Controls */}
+            {/* Desktop-only Lateral 3D Carousel Arrows (mobile uses effortless swipe & side-card tap) */}
             {count > 1 && (
               <>
                 <button
                   type="button"
                   onClick={goPrev}
                   aria-label={gt.prevPhoto}
-                  className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-50 w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center bg-black/75 border border-white/25 text-white hover:bg-white hover:text-black hover:border-white transition-colors cursor-pointer"
+                  className="hidden sm:flex absolute left-6 top-1/2 -translate-y-1/2 z-50 w-11 h-11 items-center justify-center bg-black/60 border border-white/20 text-white hover:bg-white hover:text-black hover:border-white transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -771,7 +750,7 @@ function Artwork3DGalleryModal({
                   type="button"
                   onClick={goNext}
                   aria-label={gt.nextPhoto}
-                  className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-50 w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center bg-black/75 border border-white/25 text-white hover:bg-white hover:text-black hover:border-white transition-colors cursor-pointer"
+                  className="hidden sm:flex absolute right-6 top-1/2 -translate-y-1/2 z-50 w-11 h-11 items-center justify-center bg-black/60 border border-white/20 text-white hover:bg-white hover:text-black hover:border-white transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -789,7 +768,7 @@ function Artwork3DGalleryModal({
                 exitDetailMode();
               }
             }}
-            className="relative w-full h-full flex items-center justify-center px-4 sm:px-14 py-6"
+            className="relative w-full h-full flex items-center justify-center px-3 sm:px-14 py-4 sm:py-6"
           >
             <div
               onPointerDown={handleDetailPointerDown}
@@ -812,7 +791,7 @@ function Artwork3DGalleryModal({
                     ? 'none'
                     : 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
                 }}
-                className="max-w-[92vw] max-h-[72vh] w-auto h-auto object-contain border border-white/15 bg-[#101010] shadow-[0_30px_100px_rgba(0,0,0,0.9)]"
+                className="max-w-[96vw] sm:max-w-[92vw] max-h-[78vh] sm:max-h-[74vh] w-auto h-auto object-contain border border-white/15 bg-[#101010] shadow-[0_30px_100px_rgba(0,0,0,0.9)]"
               />
             </div>
 
@@ -825,7 +804,7 @@ function Artwork3DGalleryModal({
                     goPrev();
                   }}
                   aria-label={gt.prevPhoto}
-                  className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 flex items-center justify-center bg-black/80 border border-white/25 text-white hover:bg-white hover:text-black transition-colors cursor-pointer"
+                  className="hidden sm:flex absolute left-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 items-center justify-center bg-black/75 border border-white/20 text-white hover:bg-white hover:text-black transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -836,7 +815,7 @@ function Artwork3DGalleryModal({
                     goNext();
                   }}
                   aria-label={gt.nextPhoto}
-                  className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 flex items-center justify-center bg-black/80 border border-white/25 text-white hover:bg-white hover:text-black transition-colors cursor-pointer"
+                  className="hidden sm:flex absolute right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 items-center justify-center bg-black/75 border border-white/20 text-white hover:bg-white hover:text-black transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -846,81 +825,77 @@ function Artwork3DGalleryModal({
         )}
       </div>
 
-      {/* Bottom Control Dock: Mode Hint, Zoom Controls or 3D Thumbnail Scrubber */}
-      <footer className="relative z-20 border-t border-white/12 px-5 sm:px-8 lg:px-10 py-3.5 sm:py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#070707]/95">
-        <div className="flex items-center gap-3 font-mono text-[10px] sm:text-[11px] tracking-[0.13em] uppercase text-white/70 tabular-nums">
-          <span className="text-white">
-            {formatNum(safeIndex)} / {String(count).padStart(2, '0')}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {viewMode === 'carousel'
-              ? gt.carouselCenterHint
-              : `${Math.round(zoom * 100)}%`}
-          </span>
-        </div>
+      {/* Minimal Bottom Control Dock: Pure Thumbnail Strip in Carousel, Icon Zoom Controls in Detail */}
+      {(viewMode === 'detail' || count > 1) && (
+        <footer className="relative z-20 border-t border-white/10 px-4 sm:px-8 lg:px-10 py-3 sm:py-4 flex items-center justify-center sm:justify-between gap-4 bg-[#070707]/95">
+          <div className="hidden sm:flex items-center gap-3 font-mono text-[10px] tracking-[0.13em] uppercase text-white/60 tabular-nums">
+            <span className="text-white">
+              {formatNum(safeIndex)} / {String(count).padStart(2, '0')}
+            </span>
+          </div>
 
-        {viewMode === 'carousel' ? (
-          <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-0.5">
-            {photos.map((src, idx) => {
-              const isActive = idx === safeIndex;
-              return (
-                <button
-                  key={`modal-thumb-${src}-${idx}`}
-                  type="button"
-                  onClick={() => onChangeIndex(idx)}
-                  aria-label={`${gt.plateLabel} ${idx + 1}`}
-                  className={`shrink-0 w-14 h-10 overflow-hidden border transition-all cursor-pointer ${
-                    isActive
-                      ? 'border-white opacity-100 scale-105'
-                      : 'border-white/20 opacity-45 hover:opacity-85'
-                  }`}
-                >
-                  <ArchitecturalImage
-                    src={src}
-                    alt={`${title} — ${idx + 1}`}
-                    fallbackTitle={`${idx + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => adjustZoom(-0.45)}
-              disabled={zoom <= 1}
-              aria-label={gt.zoomOut}
-              className="w-10 h-10 flex items-center justify-center border border-white/25 text-white hover:bg-white hover:text-black disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-white transition-colors cursor-pointer"
-            >
-              <Minus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-              aria-label={gt.resetZoom}
-              className="px-3 h-10 flex items-center gap-1.5 border border-white/25 font-mono text-[10px] tracking-[0.12em] uppercase text-white hover:bg-white hover:text-black transition-colors cursor-pointer tabular-nums"
-            >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-              <span>{Math.round(zoom * 100)}%</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => adjustZoom(0.45)}
-              disabled={zoom >= 3}
-              aria-label={gt.zoomIn}
-              className="w-10 h-10 flex items-center justify-center border border-white/25 text-white hover:bg-white hover:text-black disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-white transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        )}
-      </footer>
+          {viewMode === 'carousel' ? (
+            <div className="flex items-center justify-center gap-2 overflow-x-auto max-w-full pb-0.5">
+              {photos.map((src, idx) => {
+                const isActive = idx === safeIndex;
+                return (
+                  <button
+                    key={`modal-thumb-${src}-${idx}`}
+                    type="button"
+                    onClick={() => onChangeIndex(idx)}
+                    aria-label={`${gt.plateLabel} ${idx + 1}`}
+                    className={`shrink-0 w-12 h-9 sm:w-14 sm:h-10 overflow-hidden border transition-all cursor-pointer ${
+                      isActive
+                        ? 'border-white opacity-100 scale-105'
+                        : 'border-white/20 opacity-45 hover:opacity-85'
+                    }`}
+                  >
+                    <ArchitecturalImage
+                      src={src}
+                      alt={`${title} — ${idx + 1}`}
+                      fallbackTitle={`${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => adjustZoom(-0.45)}
+                disabled={zoom <= 1}
+                aria-label={gt.zoomOut}
+                className="w-11 h-10 flex items-center justify-center border border-white/25 text-white hover:bg-white hover:text-black disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-white transition-colors cursor-pointer"
+              >
+                <Minus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                aria-label={gt.resetZoom}
+                className="px-3 h-10 flex items-center gap-1.5 border border-white/25 font-mono text-[10px] tracking-[0.12em] uppercase text-white hover:bg-white hover:text-black transition-colors cursor-pointer tabular-nums"
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span className="hidden sm:inline">{Math.round(zoom * 100)}%</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustZoom(0.45)}
+                disabled={zoom >= 3}
+                aria-label={gt.zoomIn}
+                className="w-11 h-10 flex items-center justify-center border border-white/25 text-white hover:bg-white hover:text-black disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-white transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </footer>
+      )}
     </div>,
     document.body,
   );

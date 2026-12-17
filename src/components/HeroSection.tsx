@@ -179,7 +179,7 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
   return (
     <section
       aria-label={wordmarkText ? `Hero — ${wordmarkText}` : 'Portfolio Hero'}
-      className="sticky top-0 z-0 h-[100svh] w-full bg-black text-white pt-[74px] md:pt-8 pb-20 lg:pb-28 px-5 sm:px-8 lg:px-12 overflow-hidden"
+      className="sticky top-0 z-0 h-[100svh] w-full bg-black text-white pt-6 md:pt-8 pb-20 lg:pb-28 px-4 sm:px-8 lg:px-12 overflow-hidden"
     >
       {/* Full-Bleed Hero Photograph Crossfade Slideshow */}
       <motion.div
@@ -234,13 +234,13 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
         className="relative z-10 max-w-[1320px] mx-auto h-full flex flex-col justify-between will-change-transform"
       >
         <div>
-          {/* Top Eyebrow Bar */}
+          {/* Top Eyebrow Bar (indented on mobile to clear floating 3-bar menu button) */}
           {(roleText || originText) && (
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-8 lg:pb-10">
-              <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white">
+            <div className="pl-14 md:pl-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pb-6 sm:pb-8 lg:pb-10">
+              <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-white">
                 {roleText}
               </span>
-              <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-white/80">
+              <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-white/80">
                 {originText}
               </span>
             </div>
@@ -250,7 +250,7 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
           {wordmarkText && (
             <h1
               data-hero-wordmark
-              className={`inline-block w-fit font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.5rem,5.6vw,5.25rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
+              className={`inline-block w-fit max-w-full font-medium uppercase tracking-[-0.04em] leading-[0.88] text-[clamp(1.35rem,5.2vw,5.25rem)] whitespace-nowrap select-none text-transparent [-webkit-text-fill-color:transparent] [-webkit-text-stroke:1.35px_rgba(255,255,255,0.88)] sm:[-webkit-text-stroke:1.5px_rgba(255,255,255,0.88)] [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.35))] ${
                 hideWordmark ? 'opacity-0' : 'opacity-100'
               }`}
             >
@@ -263,12 +263,12 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
         {showEmptyOrErrorPanel && (
           <div
             role={error ? 'alert' : 'status'}
-            className="my-auto max-w-[680px] border border-white/25 bg-black/85 p-6 sm:p-8 space-y-4"
+            className="my-auto max-w-[680px] border border-white/25 bg-black/85 p-5 sm:p-8 space-y-4"
           >
             <span className="block font-mono text-[10px] tracking-[0.16em] uppercase text-[#A3A3A3]">
               {emptyStateCopy.eyebrow}
             </span>
-            <h1 className="text-[22px] sm:text-[28px] leading-[1.18] font-normal tracking-[-0.02em] text-white">
+            <h1 className="text-[20px] sm:text-[28px] leading-[1.18] font-normal tracking-[-0.02em] text-white">
               {emptyStateCopy.title}
             </h1>
             {emptyStateCopy.description && (
@@ -277,7 +277,7 @@ export function HeroSection({ hideWordmark = false }: HeroSectionProps) {
               </p>
             )}
             {loadedOnce && (
-              <div className="pt-2 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/15 font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3]">
+              <div className="pt-2 flex flex-wrap gap-x-4 gap-y-2 border-t border-white/15 font-mono text-[10px] tracking-[0.12em] uppercase text-[#A3A3A3]">
                 <span>SOURCE: {dataMeta.source.toUpperCase()}</span>
                 <span>TABLES: {dataMeta.tablesPresent}/5</span>
                 {dataMeta.tursoMeta?.hostFingerprint && (

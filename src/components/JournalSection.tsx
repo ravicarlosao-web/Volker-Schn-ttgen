@@ -26,26 +26,26 @@ export function JournalSection({
     <section
       id="journal"
       data-floor="journal"
-      className="bg-white text-black py-20 lg:py-28 px-5 sm:px-8 lg:px-12"
+      className="bg-white text-black py-14 sm:py-20 lg:py-28 px-4 sm:px-8 lg:px-12"
     >
       <div className="max-w-[1320px] mx-auto">
         {/* Eyebrow Rule */}
         <RevealLine>
-          <div className="flex items-center gap-5">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
+          <div className="flex items-center gap-3 sm:gap-5">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-black whitespace-nowrap">
               {t.eyebrow}
             </span>
             <div className="h-px flex-1 bg-black/20" />
-            <span className="font-mono text-[11px] tracking-[0.08em] text-[#666666] tabular-nums">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.08em] text-[#666666] tabular-nums shrink-0">
               -3.60
             </span>
           </div>
         </RevealLine>
 
         {/* Section Header */}
-        <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="mt-6 sm:mt-8 pb-6 sm:pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
+            <h2 className="text-[28px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
               {t.title}
             </h2>
           </RevealLine>

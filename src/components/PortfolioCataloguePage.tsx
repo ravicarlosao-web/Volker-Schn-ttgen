@@ -45,37 +45,37 @@ export function PortfolioCataloguePage({
   const gridWorks = filteredWorks.slice(1);
 
   return (
-    <article className="bg-white text-black pt-[74px] md:pt-8 pb-20 lg:pb-24 px-5 sm:px-8 lg:px-12">
+    <article className="bg-white text-black pt-6 sm:pt-8 pb-16 lg:pb-24 px-4 sm:px-8 lg:px-12">
       <div className="max-w-[1320px] mx-auto">
         {/* Top Eyebrow Rule */}
         <RevealLine>
-          <div className="flex items-center gap-5 pb-8 lg:pb-10">
-            <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
+          <div className="pl-14 md:pl-0 flex items-center gap-3 sm:gap-5 pb-6 sm:pb-8 lg:pb-10">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-black whitespace-nowrap">
               {t.catalogueEyebrow}
             </span>
             <div className="h-px flex-1 bg-black/20" />
-            <span className="font-mono text-[11px] tracking-[0.08em] text-[#666666] tabular-nums">
+            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.08em] text-[#666666] tabular-nums shrink-0">
               +96.00
             </span>
           </div>
         </RevealLine>
 
         {/* Monumental Title + Right Subtitle + Bottom 2px Rule */}
-        <div className="pb-10 border-b-2 border-black flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+        <div className="pb-8 sm:pb-10 border-b-2 border-black flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-8">
           <RevealLine delay={0.05}>
-            <h1 className="font-normal text-black tracking-[-0.03em] leading-[1] text-[clamp(2.4rem,6vw,4.75rem)]">
+            <h1 className="font-normal text-black tracking-[-0.03em] leading-[1] text-[clamp(2rem,6vw,4.75rem)]">
               {t.title}
             </h1>
           </RevealLine>
           <RevealBlock delay={0.12} className="lg:max-w-[400px]">
-            <p className="text-[15px] sm:text-[17px] leading-[1.42] font-normal tracking-[-0.015em] text-[#262626]">
+            <p className="text-[14px] sm:text-[17px] leading-[1.42] font-normal tracking-[-0.015em] text-[#262626]">
               {t.catalogueSubtitle}
             </p>
           </RevealBlock>
         </div>
 
         {/* Sharp Architectural Category Filter Buttons */}
-        <div className="mt-7 pb-10 lg:pb-12 flex flex-wrap items-center gap-2">
+        <div className="mt-6 sm:mt-7 pb-8 sm:pb-10 lg:pb-12 flex items-center gap-2 overflow-x-auto sm:flex-wrap">
           {filterTabs.map((tab) => {
             const isActive = activeCategory === tab.id;
             return (
@@ -83,7 +83,7 @@ export function PortfolioCataloguePage({
                 key={tab.id}
                 type="button"
                 onClick={() => onChangeCategory(tab.id)}
-                className={`px-4 py-2.5 font-mono text-[10px] sm:text-[11px] tracking-[0.12em] uppercase border transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-3.5 sm:px-4 py-2.5 font-mono text-[10px] sm:text-[11px] tracking-[0.12em] uppercase border transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-black text-white border-black'
                     : 'bg-white text-black border-black/25 hover:border-black'

@@ -40,11 +40,11 @@ function ModalShell({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 lg:p-10"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 lg:p-10"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[1040px] max-h-[90vh] overflow-y-auto bg-white text-black border border-black/25 p-6 sm:p-10"
+        className="w-full max-w-[1040px] max-h-[90vh] overflow-y-auto bg-white text-black border border-black/25 p-5 sm:p-10"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 pb-6 border-b border-black/20">
@@ -297,7 +297,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t.namePlaceholder}
-                className="w-full bg-white border border-black/25 px-4 py-3 text-[14px] text-black placeholder:text-black/35 focus:outline-none focus:border-black"
+                className="w-full bg-white border border-black/25 px-4 py-3 text-[16px] md:text-[14px] text-black placeholder:text-black/35 focus:outline-none focus:border-black"
               />
             </div>
 
@@ -315,7 +315,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={t.emailPlaceholder}
-                className="w-full bg-white border border-black/25 px-4 py-3 text-[14px] text-black placeholder:text-black/35 focus:outline-none focus:border-black"
+                className="w-full bg-white border border-black/25 px-4 py-3 text-[16px] md:text-[14px] text-black placeholder:text-black/35 focus:outline-none focus:border-black"
               />
             </div>
           </div>
@@ -331,7 +331,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
               id="enquiry-type"
               value={enquiryIndex}
               onChange={(e) => setEnquiryIndex(Number(e.target.value))}
-              className="w-full bg-white border border-black/25 px-4 py-3 text-[14px] text-black focus:outline-none focus:border-black"
+              className="w-full bg-white border border-black/25 px-4 py-3 text-[16px] md:text-[14px] text-black focus:outline-none focus:border-black"
             >
               {t.subjectOptions.map((option, idx) => (
                 <option key={option} value={idx}>
@@ -355,7 +355,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder={t.messagePlaceholder}
-              className="w-full bg-white border border-black/25 px-4 py-3 text-[14px] text-black placeholder:text-black/35 focus:outline-none focus:border-black"
+              className="w-full bg-white border border-black/25 px-4 py-3 text-[16px] md:text-[14px] text-black placeholder:text-black/35 focus:outline-none focus:border-black"
             />
           </div>
 

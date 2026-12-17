@@ -85,13 +85,13 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
         </motion.div>
 
         {/* Scroll-Entering Full-Color Category Photograph (Vertical 3:4 or Corner Horizontal 16:10) */}
-        <div className="md:col-span-4 flex justify-end items-center md:group-hover:-translate-x-3 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
+        <div className="md:col-span-4 flex justify-start md:justify-end items-center md:group-hover:-translate-x-3 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
           <motion.div
             style={{ clipPath: imageClip }}
             className={
               isHorizontal
-                ? 'aspect-[16/10] w-full max-w-[320px] md:max-w-[260px] lg:max-w-[300px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
-                : 'aspect-[3/4] w-full max-w-[300px] md:max-w-[240px] lg:max-w-[265px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
+                ? 'aspect-[16/10] w-full max-w-full sm:max-w-[320px] md:max-w-[260px] lg:max-w-[300px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
+                : 'aspect-[3/4] w-full max-w-[260px] sm:max-w-[300px] md:max-w-[240px] lg:max-w-[265px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
             }
           >
             <motion.div style={{ scale: imageScale }} className="w-full h-full">
@@ -118,28 +118,28 @@ export function ProjectsSection({ onSelectCategory }: ProjectsSectionProps) {
     <section
       id="projects"
       data-floor="projects"
-      className="bg-white text-black pt-6 lg:pt-8 pb-20 lg:pb-28 px-5 sm:px-8 lg:px-12"
+      className="bg-white text-black pt-4 sm:pt-6 lg:pt-8 pb-16 sm:pb-20 lg:pb-28 px-4 sm:px-8 lg:px-12"
     >
       <div className="max-w-[1320px] mx-auto">
         {/* Sticky Pinned Header: stays locked at top while categories scroll upward behind it */}
-        <div className="sticky top-[50px] md:top-0 z-20 bg-white pt-10 lg:pt-14 pb-6 lg:pb-7 border-b-2 border-black">
+        <div className="sticky top-0 z-20 bg-white pt-6 sm:pt-10 lg:pt-14 pb-5 sm:pb-6 lg:pb-7 border-b-2 border-black">
           {/* Eyebrow Rule */}
           <RevealLine>
-            <div className="flex items-center gap-5">
-              <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-black whitespace-nowrap">
+            <div className="pl-14 md:pl-0 flex items-center gap-3 sm:gap-5">
+              <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase text-black whitespace-nowrap">
                 {t.eyebrow}
               </span>
               <div className="h-px flex-1 bg-black/20" />
-              <span className="font-mono text-[11px] tracking-[0.08em] text-[#666666] tabular-nums">
+              <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.08em] text-[#666666] tabular-nums shrink-0">
                 +96.00
               </span>
             </div>
           </RevealLine>
 
           {/* Section Title & Subtitle */}
-          <div className="mt-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="mt-5 sm:mt-8 flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
             <RevealLine delay={0.05}>
-              <h2 className="text-[32px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
+              <h2 className="text-[28px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-black">
                 {t.title}
               </h2>
             </RevealLine>
