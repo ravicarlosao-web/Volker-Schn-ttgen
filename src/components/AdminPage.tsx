@@ -29,6 +29,7 @@ import {
 } from '../data/formtectureData';
 import {
   createEmptySiteContent,
+  extractYouTubeStartSeconds,
   extractYouTubeVideoId,
   type SiteContent,
   type SiteDisciplineItem,
@@ -3130,9 +3131,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       onChange={(e) => {
                         const raw = e.target.value;
                         const extracted = extractYouTubeVideoId(raw);
+                        const extractedStart = extractYouTubeStartSeconds(raw);
                         setSiteContentDraft((s) => ({
                           ...s,
                           biographyVideoId: extracted || raw,
+                          ...(extractedStart !== null
+                            ? { biographyVideoStart: extractedStart }
+                            : {}),
                         }));
                       }}
                       placeholder="aLr3nrqZ9jE or https://youtu.be/..."
