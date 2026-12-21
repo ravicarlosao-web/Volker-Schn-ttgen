@@ -90,6 +90,7 @@ export interface ProjectItem {
   detailImage?: string;
   detailImageOrientation?: CoverImageOrientation;
   gallery: string[];
+  closingImages?: string[];
   steps: [ProjectStep, ProjectStep, ProjectStep];
   featured: boolean;
   translations?: Partial<Record<ContentLocale, ProjectTranslation>>;

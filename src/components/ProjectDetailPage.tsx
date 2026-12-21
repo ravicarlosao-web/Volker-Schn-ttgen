@@ -221,42 +221,35 @@ export function ProjectDetailPage({
           );
         })()}
 
-        {/* Artwork Documentation Gallery (unlimited photographs) */}
+        {/* Optional Closing Photographs (1–2 static uncropped images chosen in Admin; non-clickable) */}
         {(() => {
-          const galleryImages = (localizedProject.gallery ?? []).filter(
-            (src) => Boolean(src?.trim()) && src.trim() !== openingPhoto.trim(),
-          );
-          if (galleryImages.length === 0) return null;
+          const closingPhotos = (localizedProject.closingImages ?? [])
+            .map((src) => src?.trim())
+            .filter((src): src is string => Boolean(src))
+            .slice(0, 2);
+          if (closingPhotos.length === 0) return null;
 
           const gridClass =
-            galleryImages.length === 1
-              ? 'grid-cols-1 max-w-[780px]'
-              : galleryImages.length === 2
-                ? 'grid-cols-1 md:grid-cols-2'
-                : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
+            closingPhotos.length === 1
+              ? 'grid-cols-1 max-w-[920px] mx-auto'
+              : 'grid-cols-1 md:grid-cols-2';
 
           return (
             <section className="mt-16 lg:mt-20">
               <div className={`grid ${gridClass} gap-6 items-start`}>
-                {galleryImages.map((imgSrc, index) => {
-                  const targetIdx = artworkPhotos.indexOf(imgSrc.trim());
-                  return (
-                    <button
-                      key={`${localizedProject.id}-gallery-${index}`}
-                      type="button"
-                      onClick={() => handleOpen3DAt(targetIdx >= 0 ? targetIdx : 0)}
-                      aria-label={`${localizedProject.title} — ${t.gallery.open3d} (${index + 1})`}
-                      className="w-full overflow-hidden bg-white flex items-center justify-center group cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-black"
-                    >
-                      <ArchitecturalImage
-                        src={imgSrc}
-                        alt={`${localizedProject.title} — ${index + 1}`}
-                        fallbackTitle={`${localizedProject.title} (${index + 1})`}
-                        className="w-full h-auto max-h-[85vh] object-contain mx-auto block transition-opacity duration-500 group-hover:opacity-90"
-                      />
-                    </button>
-                  );
-                })}
+                {closingPhotos.map((imgSrc, index) => (
+                  <div
+                    key={`${localizedProject.id}-closing-${index}`}
+                    className="w-full overflow-hidden bg-white flex items-center justify-center"
+                  >
+                    <ArchitecturalImage
+                      src={imgSrc}
+                      alt={`${localizedProject.title} — ${index + 1}`}
+                      fallbackTitle={`${localizedProject.title} (${index + 1})`}
+                      className="w-full h-auto max-h-[85vh] object-contain mx-auto block"
+                    />
+                  </div>
+                ))}
               </div>
             </section>
           );

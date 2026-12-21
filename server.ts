@@ -1563,6 +1563,18 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
     }
     const gallery: string[] = rawGallery;
 
+    const rawClosingImages = Array.isArray(req.body?.closingImages)
+      ? (req.body.closingImages as unknown[])
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
+          .filter(Boolean)
+          .slice(0, 2)
+      : [];
+    if (rawClosingImages.some((img) => !isSafeAssetUrl(img))) {
+      res.status(400).json({ error: 'One or more closing image URLs are invalid.' });
+      return;
+    }
+    const closingImages: string[] = rawClosingImages;
+
     const rawSteps = Array.isArray(req.body?.steps) ? req.body.steps : [];
     const steps: [
       { label: string; text: string },
@@ -1605,6 +1617,7 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
       imageOrientation,
       ...(detailImage ? { detailImage, detailImageOrientation } : {}),
       gallery,
+      ...(closingImages.length > 0 ? { closingImages } : {}),
       steps,
       featured: Boolean(req.body?.featured),
       ...(translations ? { translations } : {}),
@@ -1674,6 +1687,18 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     }
     const gallery: string[] = rawGallery;
 
+    const rawClosingImages = Array.isArray(req.body?.closingImages)
+      ? (req.body.closingImages as unknown[])
+          .map((u) => normalizeAssetUrl(cleanString(u, 1200)))
+          .filter(Boolean)
+          .slice(0, 2)
+      : [];
+    if (rawClosingImages.some((img) => !isSafeAssetUrl(img))) {
+      res.status(400).json({ error: 'One or more closing image URLs are invalid.' });
+      return;
+    }
+    const closingImages: string[] = rawClosingImages;
+
     const rawSteps = Array.isArray(req.body?.steps) ? req.body.steps : [];
     const steps: [
       { label: string; text: string },
@@ -1717,6 +1742,7 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       detailImage,
       ...(detailImageOrientation ? { detailImageOrientation } : {}),
       gallery,
+      closingImages,
       steps,
       featured: Boolean(req.body?.featured),
       ...(translations ? { translations } : {}),
@@ -1728,6 +1754,7 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       image,
       ...(detailImage ? [detailImage] : []),
       ...gallery,
+      ...closingImages,
     ]);
     const removedUrls = previousUrls.filter((u) => !nextSet.has(u));
     const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(removedUrls);

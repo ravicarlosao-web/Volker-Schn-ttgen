@@ -355,6 +355,7 @@ function createEmptyProject(defaultCategory: string): ProjectItem {
     detailImage: '',
     detailImageOrientation: 'horizontal',
     gallery: [],
+    closingImages: [],
     steps: [
       { label: 'Material', text: '' },
       { label: 'Form', text: '' },
@@ -1320,6 +1321,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
               ? 'vertical'
               : 'horizontal',
       gallery: Array.isArray(work.gallery) ? [...work.gallery] : [],
+      closingImages: Array.isArray(work.closingImages)
+        ? work.closingImages.slice(0, 2)
+        : [],
       steps: [
         { label: work.steps?.[0]?.label ?? 'Material', text: work.steps?.[0]?.text ?? '' },
         { label: work.steps?.[1]?.label ?? 'Form', text: work.steps?.[1]?.text ?? '' },
@@ -1340,6 +1344,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       workDraft.image,
       workDraft.detailImage ?? '',
       ...(workDraft.gallery ?? []),
+      ...(workDraft.closingImages ?? []),
     ].filter(Boolean);
     if (candidateUrls.length > 0) {
       void cleanupUnusedSessionUploads(candidateUrls);
@@ -1405,6 +1410,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
       const cleanedGallery = (workDraft.gallery ?? [])
         .map((url) => url.trim())
         .filter(Boolean);
+      const cleanedClosingImages = (workDraft.closingImages ?? [])
+        .map((url) => url.trim())
+        .filter(Boolean)
+        .slice(0, 2);
       const cleanedDetailImage = (workDraft.detailImage ?? '').trim();
       const payload = {
         ...workDraft,
@@ -1417,6 +1426,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
             : 'horizontal'
           : undefined,
         gallery: cleanedGallery,
+        closingImages: cleanedClosingImages,
         translations:
           Object.keys(cleanedTranslations).length > 0
             ? cleanedTranslations
@@ -3793,6 +3803,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           {work.gallery.length > 0
                             ? ` · +${work.gallery.length} PHOTO${work.gallery.length === 1 ? '' : 'S'}`
                             : ''}
+                          {(work.closingImages?.length ?? 0) > 0
+                            ? ` · ${work.closingImages!.length} CLOSING`
+                            : ''}
                         </span>
                         <h3 className="text-[16px] font-normal text-black truncate">
                           {work.title}
@@ -4237,7 +4250,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       const stillUsed =
                         oldUrl &&
                         (oldUrl === (workDraft.detailImage ?? '').trim() ||
-                          workDraft.gallery.some((g) => g.trim() === oldUrl));
+                          workDraft.gallery.some((g) => g.trim() === oldUrl) ||
+                          (workDraft.closingImages ?? []).some(
+                            (c) => c.trim() === oldUrl,
+                          ));
                       if (!stillUsed) {
                         discardReplacedSessionUrl(workDraft.image, url);
                       }
@@ -4266,7 +4282,10 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       const stillUsed =
                         oldUrl &&
                         (oldUrl === workDraft.image.trim() ||
-                          workDraft.gallery.some((g) => g.trim() === oldUrl));
+                          workDraft.gallery.some((g) => g.trim() === oldUrl) ||
+                          (workDraft.closingImages ?? []).some(
+                            (c) => c.trim() === oldUrl,
+                          ));
                       if (!stillUsed) {
                         discardReplacedSessionUrl(workDraft.detailImage, url);
                       }
@@ -4415,6 +4434,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
                                   trimmed &&
                                   (trimmed === workDraft.image.trim() ||
                                     trimmed === (workDraft.detailImage ?? '').trim() ||
+                                    (workDraft.closingImages ?? []).some(
+                                      (c) => c.trim() === trimmed,
+                                    ) ||
                                     workDraft.gallery.some(
                                       (g, i) => i !== idx && g.trim() === trimmed,
                                     ));
@@ -4442,6 +4464,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
                               trimmed &&
                               (trimmed === workDraft.image.trim() ||
                                 trimmed === (workDraft.detailImage ?? '').trim() ||
+                                (workDraft.closingImages ?? []).some(
+                                  (c) => c.trim() === trimmed,
+                                ) ||
                                 workDraft.gallery.some(
                                   (g, i) => i !== idx && g.trim() === trimmed,
                                 ));
@@ -4497,12 +4522,94 @@ export function AdminPage({ onExit }: AdminPageProps) {
                                 ? '✓ OPENING PHOTO'
                                 : 'USE AS OPENING'}
                             </button>
+                            {([0, 1] as const).map((slotIdx) => {
+                              const slotVal = (workDraft.closingImages?.[slotIdx] ?? '').trim();
+                              const isSelected = slotVal === imgUrl.trim();
+                              return (
+                                <button
+                                  key={`use-closing-${slotIdx}`}
+                                  type="button"
+                                  onClick={() =>
+                                    setWorkDraft((d) => {
+                                      const next = [
+                                        d.closingImages?.[0] ?? '',
+                                        d.closingImages?.[1] ?? '',
+                                      ];
+                                      next[slotIdx] = isSelected ? '' : imgUrl.trim();
+                                      return { ...d, closingImages: next };
+                                    })
+                                  }
+                                  className={`px-2 py-1 border font-mono text-[9px] tracking-[0.1em] uppercase transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-black text-white border-black'
+                                      : 'bg-white text-black border-black/25 hover:border-black'
+                                  }`}
+                                >
+                                  {isSelected
+                                    ? `✓ CLOSING ${slotIdx + 1}`
+                                    : `CLOSING ${slotIdx + 1}`}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
                     ))}
                   </div>
                 )}
+              </div>
+
+              <div className="space-y-4 pt-3 border-t border-black/15">
+                <div>
+                  <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                    CLOSING PHOTOGRAPHS (BOTTOM OF PAGE · UP TO 2 OPTIONAL)
+                  </span>
+                  <p className="mt-0.5 text-[12px] text-[#595959]">
+                    Choose 1 or 2 static photos to appear at the bottom of the artwork page (above Next work / All works). Clicking them does not open the slideshow. Leave empty to show nothing there.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {([0, 1] as const).map((slotIdx) => {
+                    const slotValue = workDraft.closingImages?.[slotIdx] ?? '';
+                    return (
+                      <div
+                        key={`work-closing-slot-${slotIdx}`}
+                        className="border border-black/15 p-4 bg-[#fafafa]"
+                      >
+                        <ImageField
+                          label={`CLOSING PHOTO 0${slotIdx + 1} (OPTIONAL)`}
+                          value={slotValue}
+                          onChange={(url) => {
+                            const oldUrl = slotValue.trim();
+                            const otherSlot =
+                              (workDraft.closingImages?.[slotIdx === 0 ? 1 : 0] ?? '').trim();
+                            const stillUsed =
+                              oldUrl &&
+                              (oldUrl === workDraft.image.trim() ||
+                                oldUrl === (workDraft.detailImage ?? '').trim() ||
+                                oldUrl === otherSlot ||
+                                workDraft.gallery.some((g) => g.trim() === oldUrl));
+                            if (!stillUsed) {
+                              discardReplacedSessionUrl(slotValue, url);
+                            }
+                            setWorkDraft((d) => {
+                              const next = [
+                                d.closingImages?.[0] ?? '',
+                                d.closingImages?.[1] ?? '',
+                              ];
+                              next[slotIdx] = url;
+                              return { ...d, closingImages: next };
+                            });
+                          }}
+                          onUploadFile={handleUploadImage}
+                          cloudinaryConfigured={cloudinaryConfigured}
+                          allowClear
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="space-y-4 pt-2 border-t border-black/15">

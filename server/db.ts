@@ -336,6 +336,7 @@ async function createSchemaTables(db: Client): Promise<void> {
       detail_image TEXT NOT NULL DEFAULT '',
       detail_image_orientation TEXT NOT NULL DEFAULT '',
       gallery_json TEXT NOT NULL,
+      closing_images_json TEXT NOT NULL DEFAULT '[]',
       steps_json TEXT NOT NULL,
       translations_json TEXT NOT NULL DEFAULT '{}',
       featured INTEGER NOT NULL DEFAULT 0,
@@ -446,6 +447,11 @@ async function upgradeExistingTablesColumns(
     if (table === 'projects' && !colNames.has('detail_image_orientation')) {
       await db.execute(
         `ALTER TABLE projects ADD COLUMN detail_image_orientation TEXT NOT NULL DEFAULT ''`,
+      );
+    }
+    if (table === 'projects' && !colNames.has('closing_images_json')) {
+      await db.execute(
+        `ALTER TABLE projects ADD COLUMN closing_images_json TEXT NOT NULL DEFAULT '[]'`,
       );
     }
     if (table === 'journal_entries' && !colNames.has('gallery_json')) {
@@ -845,6 +851,8 @@ function parsePortfolioRows(
       ? rawTypology
       : 'SCULPTURE';
 
+    const closingImages = parseStringArray(r.closing_images_json, true).slice(0, 2);
+
     return {
       id: asStr(r.id),
       floor: asStr(r.floor),
@@ -862,6 +870,7 @@ function parsePortfolioRows(
       ...(detailImage ? { detailImage } : {}),
       ...(detailImageOrientation ? { detailImageOrientation } : {}),
       gallery,
+      ...(closingImages.length > 0 ? { closingImages } : {}),
       steps,
       featured: parseFeaturedFlag(r.featured),
       ...(translations ? { translations } : {}),
@@ -1894,9 +1903,34 @@ export async function replaceAssetUrlsInDatabase(
     const gallery = parseStringArray(row.gallery_json, false);
     const nextGallery = gallery.map(mapUrl);
     const galleryChanged = nextGallery.some((u, i) => u !== gallery[i]);
+    const hasClosingCol = Object.prototype.hasOwnProperty.call(
+      row,
+      'closing_images_json',
+    );
+    const closing = hasClosingCol
+      ? parseStringArray(row.closing_images_json, false)
+      : [];
+    const nextClosing = closing.map(mapUrl);
+    const closingChanged = nextClosing.some((u, i) => u !== closing[i]);
 
-    if (nextImg !== img || nextDetailImg !== detailImg || galleryChanged) {
-      if (hasDetailCol) {
+    if (
+      nextImg !== img ||
+      nextDetailImg !== detailImg ||
+      galleryChanged ||
+      closingChanged
+    ) {
+      if (hasDetailCol && hasClosingCol) {
+        statements.push({
+          sql: 'UPDATE projects SET image = ?, detail_image = ?, gallery_json = ?, closing_images_json = ?, is_static_seed = 0 WHERE id = ?',
+          args: [
+            nextImg,
+            nextDetailImg,
+            JSON.stringify(nextGallery),
+            JSON.stringify(nextClosing),
+            id,
+          ],
+        });
+      } else if (hasDetailCol) {
         statements.push({
           sql: 'UPDATE projects SET image = ?, detail_image = ?, gallery_json = ?, is_static_seed = 0 WHERE id = ?',
           args: [nextImg, nextDetailImg, JSON.stringify(nextGallery), id],
@@ -2133,6 +2167,9 @@ export async function getProjectImageUrls(id: string): Promise<string[]> {
     for (const item of parseStringArray(res.rows[0].gallery_json, true)) {
       urls.add(item);
     }
+    for (const item of parseStringArray(res.rows[0].closing_images_json, true)) {
+      urls.add(item);
+    }
     return Array.from(urls);
   } catch (err) {
     if (isMissingTableError(err)) return [];
@@ -2169,14 +2206,18 @@ export async function saveProject(project: ProjectItem): Promise<void> {
   const normalizedGallery = (project.gallery ?? [])
     .map((u) => normalizeAssetUrl(u))
     .filter(Boolean);
+  const normalizedClosingImages = (project.closingImages ?? [])
+    .map((u) => normalizeAssetUrl(u))
+    .filter(Boolean)
+    .slice(0, 2);
 
   await db.execute({
     sql: `INSERT INTO projects (
             id, floor, title, location, year, typology, portfolio_category,
             category_line, medium, context, lead, image, image_orientation,
-            detail_image, detail_image_orientation, gallery_json, steps_json,
-            translations_json, featured, sort_order, is_static_seed
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            detail_image, detail_image_orientation, gallery_json, closing_images_json,
+            steps_json, translations_json, featured, sort_order, is_static_seed
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
           ON CONFLICT(id) DO UPDATE SET
             floor = excluded.floor,
             title = excluded.title,
@@ -2193,6 +2234,7 @@ export async function saveProject(project: ProjectItem): Promise<void> {
             detail_image = excluded.detail_image,
             detail_image_orientation = excluded.detail_image_orientation,
             gallery_json = excluded.gallery_json,
+            closing_images_json = excluded.closing_images_json,
             steps_json = excluded.steps_json,
             translations_json = excluded.translations_json,
             featured = excluded.featured,
@@ -2214,6 +2256,7 @@ export async function saveProject(project: ProjectItem): Promise<void> {
       normalizedDetailImage,
       detailOrientation,
       JSON.stringify(normalizedGallery),
+      JSON.stringify(normalizedClosingImages),
       JSON.stringify(project.steps),
       JSON.stringify(project.translations ?? {}),
       project.featured ? 1 : 0,
