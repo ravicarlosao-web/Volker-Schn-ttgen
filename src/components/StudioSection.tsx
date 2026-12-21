@@ -375,6 +375,7 @@ function StudioVideoStage({
   useEffect(() => {
     if (!embedSrc) return;
     let cancelled = false;
+    hasStartedPlaybackRef.current = false;
 
     void loadYouTubeIframeApi().then((YT) => {
       if (cancelled || !iframeRef.current) return;
@@ -386,6 +387,9 @@ function StudioVideoStage({
             playerRef.current = event.target;
             playerReadyRef.current = true;
             try {
+              if (videoStartSeconds > 0 && !shouldPlayRef.current) {
+                event.target.seekTo(videoStartSeconds, true);
+              }
               event.target.unMute();
               event.target.setVolume(100);
               lastVolumeRef.current = 100;
@@ -444,7 +448,7 @@ function StudioVideoStage({
         playerRef.current = null;
       }
     };
-  }, [applyVideoForOpenness, opennessMV, embedSrc]);
+  }, [applyVideoForOpenness, opennessMV, embedSrc, videoStartSeconds]);
 
   // Pause automatically if browser tab is hidden, resume when visible if stage is open
   useEffect(() => {

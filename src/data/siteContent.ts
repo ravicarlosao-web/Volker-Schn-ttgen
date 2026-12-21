@@ -115,7 +115,7 @@ export const STATIC_BIOGRAPHY_CONTENT: StaticBiographyContent = {
     de: 'Geboren 1961 in Attendorn, Deutschland, studierte Volker Schnüttgen Bildhauerei und Druckgrafik an der Hochschule für Künste Bremen (1982), bevor er sich 1993 in Sintra, Portugal, im Umfeld der Steinmetzwerkstätten von Pêro Pinheiro niederließ. Zwischen behauenem Lioz-Kalkstein, Holz und Cortenstahl sowie multimedialen und digitalen Verfahren schloss er seinen Master in Multimedia-Kunst ab und lehrte Bildhauerei an der Kunstfakultät der Universität Porto (FBAUP, 2010–2016). Seine Skulpturen im öffentlichen Raum entstehen in Portugal, Deutschland und Schweden; vertreten wird er durch die zet gallery.',
   },
   biographyVideoId: 'aLr3nrqZ9jE',
-  biographyVideoStart: 0,
+  biographyVideoStart: 1667,
   biographyCaption: {
     en: 'STUDIO DOCUMENTARY — "DA PEDRA: TECHNICAL-POETIC EXPERIENCES OF A SCULPTOR" · ZET GALLERY / U.PORTO',
     pt: 'DOCUMENTÁRIO — "DA PEDRA: EXPERIÊNCIAS TÉCNICO-POÉTICAS DE UM ESCULTOR" · ZET GALLERY / U.PORTO',
@@ -184,11 +184,21 @@ export function resolveBiographyContent(
       : STATIC_BIOGRAPHY_CONTENT.biographyStats;
 
   const customVideoId = siteContent?.biographyVideoId?.trim() || '';
+  const extractedCustomId = customVideoId
+    ? extractYouTubeVideoId(customVideoId) || customVideoId
+    : '';
   const resolvedVideoId =
-    customVideoId || STATIC_BIOGRAPHY_CONTENT.biographyVideoId;
-  const resolvedVideoStart = customVideoId
-    ? Math.max(0, Math.round(siteContent?.biographyVideoStart ?? 0))
-    : STATIC_BIOGRAPHY_CONTENT.biographyVideoStart;
+    extractedCustomId || STATIC_BIOGRAPHY_CONTENT.biographyVideoId;
+  const rawCustomStart = Math.max(
+    0,
+    Math.round(siteContent?.biographyVideoStart ?? 0),
+  );
+  const resolvedVideoStart =
+    extractedCustomId && extractedCustomId !== STATIC_BIOGRAPHY_CONTENT.biographyVideoId
+      ? rawCustomStart
+      : rawCustomStart > 0
+        ? rawCustomStart
+        : STATIC_BIOGRAPHY_CONTENT.biographyVideoStart;
 
   return {
     biographySubtitle: customSubtitle,
