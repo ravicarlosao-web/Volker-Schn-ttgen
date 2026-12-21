@@ -122,7 +122,7 @@ export function PortfolioCataloguePage({
             onClick={() => onSelectProject(leadWork)}
             className="w-full text-left group cursor-pointer block focus-visible:outline-2 focus-visible:outline-black"
           >
-            <div className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center p-2 sm:p-4">
+            <div className="w-full overflow-hidden bg-white flex items-center justify-center">
               <ArchitecturalImage
                 src={leadWork.image}
                 alt={`${leadWork.title} (${leadWork.year})`}
@@ -190,7 +190,7 @@ export function PortfolioCataloguePage({
                 onClick={() => onSelectProject(work)}
                 className="w-full text-left group cursor-pointer flex flex-col focus-visible:outline-2 focus-visible:outline-black"
               >
-                <div className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center">
+                <div className="w-full overflow-hidden bg-white flex items-center justify-center">
                   <ArchitecturalImage
                     src={work.image}
                     alt={`${work.title} (${work.year})`}

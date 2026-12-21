@@ -246,7 +246,7 @@ export function ProjectDetailPage({
                       type="button"
                       onClick={() => handleOpen3DAt(targetIdx >= 0 ? targetIdx : 0)}
                       aria-label={`${localizedProject.title} — ${t.gallery.open3d} (${index + 1})`}
-                      className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center group cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-black"
+                      className="w-full overflow-hidden bg-white flex items-center justify-center group cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-black"
                     >
                       <ArchitecturalImage
                         src={imgSrc}

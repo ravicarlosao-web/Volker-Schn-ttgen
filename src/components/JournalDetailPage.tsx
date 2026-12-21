@@ -226,7 +226,7 @@ export function JournalDetailPage({
                     type="button"
                     onClick={() => handleOpen3DAt(index + 1)}
                     aria-label={`${loc.title} — ${galleryT.open3d} (${index + 2})`}
-                    className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center group cursor-pointer focus-visible:outline-2 focus-visible:outline-black text-left"
+                    className="w-full overflow-hidden bg-white flex items-center justify-center group cursor-pointer focus-visible:outline-2 focus-visible:outline-black text-left"
                   >
                     <ArchitecturalImage
                       src={imgSrc}

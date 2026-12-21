@@ -128,7 +128,7 @@ export function ArtworkGalleryStage({
       <div className="mt-8 sm:mt-10">
         {/* Adaptive Full-Image Viewport (always shows complete uncropped photograph; invisible edge + center zones keep photos the focus) */}
         <div
-          className="relative w-full min-h-[220px] sm:min-h-[300px] overflow-hidden bg-[#F4F4F4] flex items-center justify-center p-2 sm:p-4 select-none"
+          className="relative w-full min-h-[220px] sm:min-h-[300px] overflow-hidden bg-white flex items-center justify-center select-none"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
@@ -209,7 +209,7 @@ export function ArtworkGalleryStage({
                     onClick={() => selectIndex(idx)}
                     aria-label={`${gt.plateLabel} ${idx + 1}`}
                     aria-current={isActive ? 'true' : undefined}
-                    className={`relative shrink-0 h-12 sm:h-14 bg-[#F2F2F2] flex items-center justify-center overflow-hidden transition-all duration-200 cursor-pointer border ${
+                    className={`relative shrink-0 h-12 sm:h-14 bg-white flex items-center justify-center overflow-hidden transition-all duration-200 cursor-pointer border ${
                       isActive
                         ? 'border-black opacity-100'
                         : 'border-black/15 opacity-55 hover:opacity-90 hover:border-black/40'

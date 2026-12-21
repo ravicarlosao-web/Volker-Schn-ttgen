@@ -153,7 +153,7 @@ function ImageField({
 
       {value ? (
         <div className="space-y-2.5">
-          <div className="w-full min-h-[140px] max-h-[280px] bg-[#F4F4F4] border border-black/20 flex items-center justify-center p-2 overflow-hidden">
+          <div className="w-full min-h-[140px] max-h-[280px] bg-white border border-black/20 flex items-center justify-center p-2 overflow-hidden">
             {previewError ? (
               <div className="w-full py-8 flex flex-col items-center justify-center p-4 text-center bg-[#fafafa]">
                 <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-red-700">
@@ -3386,7 +3386,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       <img
                         src={cat.image}
                         alt={cat.title}
-                        className="max-w-[80px] max-h-[72px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black/15 shrink-0"
+                        className="max-w-[80px] max-h-[72px] w-auto h-auto object-contain bg-white border border-black/15 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
@@ -3771,7 +3771,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           src={work.image}
                           alt={work.title}
                           title="Portfolio Card Photo"
-                          className="max-w-[72px] max-h-[64px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black/15 shrink-0"
+                          className="max-w-[72px] max-h-[64px] w-auto h-auto object-contain bg-white border border-black/15 shrink-0"
                         />
                         {work.detailImage?.trim() &&
                           work.detailImage.trim() !== work.image.trim() && (
@@ -3779,7 +3779,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                               src={work.detailImage}
                               alt={`${work.title} — Opening`}
                               title="Opening Photo Inside Artwork"
-                              className="max-w-[64px] max-h-[56px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black shrink-0"
+                              className="max-w-[64px] max-h-[56px] w-auto h-auto object-contain bg-white border border-black shrink-0"
                             />
                           )}
                       </div>
@@ -4715,7 +4715,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       <img
                         src={entry.image}
                         alt={entry.title}
-                        className="max-w-[72px] max-h-[64px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black/15 shrink-0"
+                        className="max-w-[72px] max-h-[64px] w-auto h-auto object-contain bg-white border border-black/15 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#666666]">

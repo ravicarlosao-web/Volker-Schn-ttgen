@@ -77,7 +77,7 @@ export function PracticeSection() {
           <div className="lg:col-span-6">
             <RevealBlock>
               {practiceImage ? (
-                <div className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center">
+                <div className="w-full overflow-hidden bg-white flex items-center justify-center">
                   <ArchitecturalImage
                     src={practiceImage}
                     alt="Sculptor studio workbench"
@@ -86,7 +86,7 @@ export function PracticeSection() {
                   />
                 </div>
               ) : (
-                <div className="aspect-[4/3] w-full flex items-center justify-center bg-[#F2F2F2] border border-black/15">
+                <div className="aspect-[4/3] w-full flex items-center justify-center bg-white border border-black/15">
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
                     PRACTICE ARCHIVE
                   </span>
