@@ -63,7 +63,7 @@ export function PortfolioCataloguePage({
         {/* Monumental Title + Right Subtitle + Bottom 2px Rule */}
         <div className="pb-8 sm:pb-10 border-b-2 border-black flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-8">
           <RevealLine delay={0.05}>
-            <h1 className="font-normal text-black tracking-[-0.03em] leading-[1] text-[clamp(2rem,6vw,4.75rem)]">
+            <h1 className="font-normal text-black tracking-[-0.025em] uppercase leading-[1] text-[clamp(2rem,6vw,4.75rem)]">
               {t.title}
             </h1>
           </RevealLine>

@@ -174,7 +174,7 @@ export function ProjectDetailPage({
 
               <div className="mt-8 pb-7 border-b-2 border-black flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <RevealLine>
-                  <h2 className="text-[30px] sm:text-[38px] lg:text-[44px] leading-[1.05] font-normal tracking-[-0.025em] text-black">
+                  <h2 className="text-[30px] sm:text-[38px] lg:text-[44px] leading-[1.05] font-normal tracking-[-0.02em] uppercase text-black">
                     {t.approachHeading}
                   </h2>
                 </RevealLine>

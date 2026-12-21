@@ -123,7 +123,7 @@ export function JournalArchiveModal({
     >
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-black/20">
         <div>
-          <h3 className="text-[26px] sm:text-[32px] leading-tight font-normal tracking-[-0.02em]">
+          <h3 className="text-[26px] sm:text-[32px] leading-tight font-normal tracking-[-0.02em] uppercase">
             {t.archiveTitle}
           </h3>
           <p className="mt-2 text-[13px] text-[#666666]">{t.archiveSubtitle}</p>
@@ -274,7 +274,7 @@ export function StartProjectModal({ onClose }: StartProjectModalProps) {
       ) : (
         <form onSubmit={handleSubmit} className="max-w-[720px] space-y-6">
           <div>
-            <h3 className="text-[26px] font-normal tracking-[-0.02em]">
+            <h3 className="text-[26px] font-normal tracking-[-0.02em] uppercase">
               {t.enquiryTitle}
             </h3>
             <p className="mt-2 text-[13px] text-[#666666]">
@@ -402,7 +402,7 @@ export function PrivacyModal({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <div className="max-w-[680px] space-y-5 text-[14px] leading-[1.65] text-[#333333]">
-        <h3 className="text-[26px] font-normal tracking-[-0.02em] text-black">
+        <h3 className="text-[26px] font-normal tracking-[-0.02em] uppercase text-black">
           {t.privacyTitle}
         </h3>
         <p>{t.privacyBody1}</p>

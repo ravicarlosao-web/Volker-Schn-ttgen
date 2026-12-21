@@ -694,7 +694,7 @@ export function StudioSection() {
         {/* Section Header */}
         <div className="mt-6 sm:mt-8 pb-6 sm:pb-7 border-b-2 border-white flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
           <RevealLine delay={0.05}>
-            <h2 className="text-[28px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.025em] text-white">
+            <h2 className="text-[28px] sm:text-[42px] lg:text-[48px] leading-[1.04] font-normal tracking-[-0.02em] uppercase text-white">
               {t.title}
             </h2>
           </RevealLine>
