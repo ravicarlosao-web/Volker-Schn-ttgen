@@ -547,6 +547,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const [workSaving, setWorkSaving] = useState(false);
   const [workBatchUploadTotal, setWorkBatchUploadTotal] = useState(0);
   const workGalleryMultiInputRef = useRef<HTMLInputElement | null>(null);
+  const workFloorTouchedRef = useRef(false);
 
   // Journal state
   const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
@@ -597,12 +598,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
       categories.length > 0 &&
       !categories.some((c) => c.id === workDraft.portfolioCategory)
     ) {
+      const nextCat = categories[0].id;
       setWorkDraft((prev) => ({
         ...prev,
-        portfolioCategory: categories[0].id,
+        portfolioCategory: nextCat,
+        ...(workFloorTouchedRef.current
+          ? {}
+          : { floor: getNextProjectIndexLabel(projects, nextCat) }),
       }));
     }
-  }, [editingWorkId, categories, workDraft.portfolioCategory]);
+  }, [editingWorkId, categories, projects, workDraft.portfolioCategory]);
 
   useEffect(() => {
     setConfirmDeleteTarget(null);
@@ -1309,6 +1314,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
       ...(deBuilt ? { de: deBuilt } : {}),
     };
 
+    workFloorTouchedRef.current = true;
     setWorkDraft({
       ...work,
       imageOrientation:
@@ -1353,9 +1359,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
     setEditingWorkId(null);
     setWorkLang('en');
-    const nextFloor = getNextProjectIndexLabel(projects);
+    workFloorTouchedRef.current = false;
+    const defaultCategory = categories[0]?.id ?? '';
+    const nextFloor = getNextProjectIndexLabel(projects, defaultCategory);
     setWorkDraft({
-      ...createEmptyProject(categories[0]?.id ?? ''),
+      ...createEmptyProject(defaultCategory),
       floor: nextFloor,
     });
   };
@@ -1972,7 +1980,30 @@ export function AdminPage({ onExit }: AdminPageProps) {
         p.year.toLowerCase().includes(q)
       );
     }),
+    categories.map((c) => c.id),
   );
+
+  const sameCategoryDuplicateWork = (() => {
+    const rawFloor = workDraft.floor.trim();
+    if (!rawFloor || !workDraft.portfolioCategory) return null;
+    const match = rawFloor.match(/\d+(?:[.,]\d+)?/);
+    const numVal = match ? Number.parseFloat(match[0].replace(',', '.')) : null;
+    return (
+      projects.find((p) => {
+        if (editingWorkId && p.id === editingWorkId) return false;
+        if (p.portfolioCategory !== workDraft.portfolioCategory) return false;
+        const pRaw = (p.floor ?? '').trim();
+        if (!pRaw) return false;
+        if (numVal !== null && Number.isFinite(numVal)) {
+          const pMatch = pRaw.match(/\d+(?:[.,]\d+)?/);
+          if (pMatch) {
+            return Number.parseFloat(pMatch[0].replace(',', '.')) === numVal;
+          }
+        }
+        return pRaw.toLowerCase() === rawFloor.toLowerCase();
+      }) ?? null
+    );
+  })();
 
   const filteredEnquiries = enquiries.filter((item) =>
     enquiryFilter === 'ALL' ? true : item.status === enquiryFilter,
@@ -3765,19 +3796,43 @@ export function AdminPage({ onExit }: AdminPageProps) {
               />
 
               <div className="space-y-3 max-h-[760px] overflow-y-auto pr-1">
-                {filteredWorks.map((work) => {
+                {filteredWorks.map((work, workIdx) => {
                   const isConfirming =
                     confirmDeleteTarget?.type === 'work' &&
                     confirmDeleteTarget.id === work.id;
                   const isDeleting = deletingKey === `work:${work.id}`;
+                  const prevWork = workIdx > 0 ? filteredWorks[workIdx - 1] : null;
+                  const showCategoryHeader =
+                    !prevWork ||
+                    prevWork.portfolioCategory !== work.portfolioCategory;
+                  const catObj = categories.find(
+                    (c) => c.id === work.portfolioCategory,
+                  );
+                  const catCount = filteredWorks.filter(
+                    (w) => w.portfolioCategory === work.portfolioCategory,
+                  ).length;
 
                   return (
-                    <div
-                      key={work.id}
-                      className={`border p-3.5 flex items-center gap-3.5 ${
-                        editingWorkId === work.id
-                          ? 'border-black bg-[#fafafa]'
-                          : 'border-black/20 bg-white'
+                    <div key={work.id} className="space-y-2">
+                      {showCategoryHeader && (
+                        <div
+                          className={`flex items-center justify-between gap-2 pb-1.5 border-b border-black/15 ${
+                            workIdx > 0 ? 'pt-3' : 'pt-0.5'
+                          }`}
+                        >
+                          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                            {catObj ? `${catObj.code} · ${catObj.title}` : work.portfolioCategory || 'UNCATEGORIZED'}
+                          </span>
+                          <span className="font-mono text-[9.5px] tracking-[0.1em] uppercase text-[#666666] tabular-nums">
+                            {catCount} {catCount === 1 ? 'WORK' : 'WORKS'}
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        className={`border p-3.5 flex items-center gap-3.5 ${
+                          editingWorkId === work.id
+                            ? 'border-black bg-[#fafafa]'
+                            : 'border-black/20 bg-white'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -3881,6 +3936,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           </button>
                         )}
                       </div>
+                      </div>
                     </div>
                   );
                 })}
@@ -3924,15 +3980,21 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   <input
                     type="text"
                     value={workDraft.floor}
-                    onChange={(e) =>
-                      setWorkDraft((d) => ({ ...d, floor: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      workFloorTouchedRef.current = true;
+                      setWorkDraft((d) => ({ ...d, floor: e.target.value }));
+                    }}
                     placeholder="01"
                     className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none tabular-nums"
                   />
                   <span className="mt-1 block font-mono text-[8.5px] tracking-[0.06em] uppercase text-[#666666]">
-                    Sets order (01 = first)
+                    Order in category (01 = first)
                   </span>
+                  {sameCategoryDuplicateWork && (
+                    <span className="mt-0.5 block font-mono text-[8.5px] tracking-[0.04em] text-amber-800">
+                      Same no. as &ldquo;{sameCategoryDuplicateWork.title}&rdquo; in {workDraft.portfolioCategory}
+                    </span>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">
@@ -3998,12 +4060,16 @@ export function AdminPage({ onExit }: AdminPageProps) {
                   </label>
                   <select
                     value={workDraft.portfolioCategory}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
                       setWorkDraft((d) => ({
                         ...d,
-                        portfolioCategory: e.target.value,
-                      }))
-                    }
+                        portfolioCategory: nextCat,
+                        ...(!editingWorkId && !workFloorTouchedRef.current
+                          ? { floor: getNextProjectIndexLabel(projects, nextCat) }
+                          : {}),
+                      }));
+                    }}
                     className="w-full bg-transparent border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
                   >
                     {workDraft.portfolioCategory &&

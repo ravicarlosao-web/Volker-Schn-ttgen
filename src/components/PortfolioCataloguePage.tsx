@@ -40,6 +40,7 @@ export function PortfolioCataloguePage({
     activeCategory === 'ALL'
       ? projects
       : projects.filter((p) => p.portfolioCategory === activeCategory),
+    activeCategory === 'ALL' ? categories.map((c) => c.id) : undefined,
   ).map((p) => getLocalizedProject(p, language, staticCodePurged));
 
   const leadWork = filteredWorks[0];

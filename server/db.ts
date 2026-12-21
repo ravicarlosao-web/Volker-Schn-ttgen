@@ -877,7 +877,10 @@ function parsePortfolioRows(
       ...(translations ? { translations } : {}),
     };
   });
-  const projects: ProjectItem[] = sortProjectsByIndex(rawProjects);
+  const projects: ProjectItem[] = sortProjectsByIndex(
+    rawProjects,
+    categories.map((c) => c.id),
+  );
 
   const journalEntries: JournalEntry[] = journalRows.map((r) => {
     const introParagraphs = parseStringArray(r.intro_paragraphs_json, false);

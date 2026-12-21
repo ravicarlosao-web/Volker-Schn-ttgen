@@ -214,16 +214,42 @@ export function compareProjectsByIndex(a: ProjectItem, b: ProjectItem): number {
   return 0;
 }
 
-export function sortProjectsByIndex<T extends ProjectItem>(items: T[]): T[] {
+export function sortProjectsByIndex<T extends ProjectItem>(
+  items: T[],
+  categoryOrder?: string[],
+): T[] {
+  const rankMap =
+    categoryOrder && categoryOrder.length > 0
+      ? new Map(categoryOrder.map((id, index) => [id, index]))
+      : null;
+
   return items
     .map((item, idx) => ({ item, idx }))
-    .sort((a, b) => compareProjectsByIndex(a.item, b.item) || a.idx - b.idx)
+    .sort((a, b) => {
+      if (rankMap) {
+        const catA = a.item.portfolioCategory ?? '';
+        const catB = b.item.portfolioCategory ?? '';
+        if (catA !== catB) {
+          const rankA = rankMap.get(catA) ?? Number.POSITIVE_INFINITY;
+          const rankB = rankMap.get(catB) ?? Number.POSITIVE_INFINITY;
+          if (rankA !== rankB) return rankA - rankB;
+          return catA.localeCompare(catB, undefined, { sensitivity: 'base' });
+        }
+      }
+      return compareProjectsByIndex(a.item, b.item) || a.idx - b.idx;
+    })
     .map((entry) => entry.item);
 }
 
-export function getNextProjectIndexLabel(items: ProjectItem[]): string {
+export function getNextProjectIndexLabel(
+  items: ProjectItem[],
+  categoryId?: string,
+): string {
+  const scoped = categoryId
+    ? items.filter((item) => item.portfolioCategory === categoryId)
+    : items;
   let maxVal = 0;
-  for (const item of items) {
+  for (const item of scoped) {
     const num = parseProjectIndexValue(item.floor);
     if (Number.isFinite(num) && num > maxVal) {
       maxVal = Math.floor(num);

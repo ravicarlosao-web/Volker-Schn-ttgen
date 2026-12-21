@@ -200,6 +200,7 @@ export function PortfolioDataProvider({
                         }
                       : {}),
                   })),
+                  normalizedCategories.map((c) => c.id),
                 )
               : [];
 
