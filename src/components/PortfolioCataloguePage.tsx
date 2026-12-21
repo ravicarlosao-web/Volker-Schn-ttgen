@@ -1,6 +1,7 @@
 import { ArrowUpRight } from 'lucide-react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
 import {
+  sortProjectsByIndex,
   type PortfolioCategoryId,
   type ProjectItem,
 } from '../data/formtectureData';
@@ -35,10 +36,10 @@ export function PortfolioCataloguePage({
     })),
   ];
 
-  const filteredWorks = (
+  const filteredWorks = sortProjectsByIndex(
     activeCategory === 'ALL'
       ? projects
-      : projects.filter((p) => p.portfolioCategory === activeCategory)
+      : projects.filter((p) => p.portfolioCategory === activeCategory),
   ).map((p) => getLocalizedProject(p, language, staticCodePurged));
 
   const leadWork = filteredWorks[0];

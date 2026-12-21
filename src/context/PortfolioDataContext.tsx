@@ -5,10 +5,11 @@ import {
   useEffect,
   useState,
 } from 'react';
-import type {
-  JournalEntry,
-  PortfolioCategoryItem,
-  ProjectItem,
+import {
+  sortProjectsByIndex,
+  type JournalEntry,
+  type PortfolioCategoryItem,
+  type ProjectItem,
 } from '../data/formtectureData';
 import {
   createEmptySiteContent,
@@ -183,13 +184,23 @@ export function PortfolioDataProvider({
               : [];
 
             const normalizedProjects = Array.isArray(json.projects)
-              ? json.projects.map((p) => ({
-                  ...p,
-                  image: normalizeClientAssetUrl(p.image),
-                  gallery: Array.isArray(p.gallery)
-                    ? p.gallery.map(normalizeClientAssetUrl).filter(Boolean)
-                    : [],
-                }))
+              ? sortProjectsByIndex(
+                  json.projects.map((p) => ({
+                    ...p,
+                    image: normalizeClientAssetUrl(p.image),
+                    gallery: Array.isArray(p.gallery)
+                      ? p.gallery.map(normalizeClientAssetUrl).filter(Boolean)
+                      : [],
+                    ...(Array.isArray(p.closingImages)
+                      ? {
+                          closingImages: p.closingImages
+                            .map(normalizeClientAssetUrl)
+                            .filter(Boolean)
+                            .slice(0, 2),
+                        }
+                      : {}),
+                  })),
+                )
               : [];
 
             const normalizedJournal = Array.isArray(json.journalEntries)

@@ -191,3 +191,44 @@ export const HERO_ELEVATION_TICKS = [
   '+40.00',
   '+20.00',
 ];
+
+export function parseProjectIndexValue(raw: string | undefined): number {
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const match = raw.trim().match(/\d+(?:[.,]\d+)?/);
+  if (!match) return Number.POSITIVE_INFINITY;
+  const parsed = Number.parseFloat(match[0].replace(',', '.'));
+  return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
+}
+
+export function compareProjectsByIndex(a: ProjectItem, b: ProjectItem): number {
+  const numA = parseProjectIndexValue(a.floor);
+  const numB = parseProjectIndexValue(b.floor);
+  if (numA !== numB) {
+    return numA - numB;
+  }
+  const floorCmp = (a.floor ?? '').localeCompare(b.floor ?? '', undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  if (floorCmp !== 0) return floorCmp;
+  return 0;
+}
+
+export function sortProjectsByIndex<T extends ProjectItem>(items: T[]): T[] {
+  return items
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => compareProjectsByIndex(a.item, b.item) || a.idx - b.idx)
+    .map((entry) => entry.item);
+}
+
+export function getNextProjectIndexLabel(items: ProjectItem[]): string {
+  let maxVal = 0;
+  for (const item of items) {
+    const num = parseProjectIndexValue(item.floor);
+    if (Number.isFinite(num) && num > maxVal) {
+      maxVal = Math.floor(num);
+    }
+  }
+  return String(maxVal + 1).padStart(2, '0');
+}
+

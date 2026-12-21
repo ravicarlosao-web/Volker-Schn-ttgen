@@ -15,15 +15,17 @@ import {
   X,
 } from 'lucide-react';
 import { usePortfolioData } from '../context/PortfolioDataContext';
-import type {
-  CategoryTranslation,
-  ContentLocale,
-  EnquiryItem,
-  JournalEntry,
-  JournalTranslation,
-  PortfolioCategoryItem,
-  ProjectItem,
-  ProjectTranslation,
+import {
+  getNextProjectIndexLabel,
+  sortProjectsByIndex,
+  type CategoryTranslation,
+  type ContentLocale,
+  type EnquiryItem,
+  type JournalEntry,
+  type JournalTranslation,
+  type PortfolioCategoryItem,
+  type ProjectItem,
+  type ProjectTranslation,
 } from '../data/formtectureData';
 import {
   createEmptySiteContent,
@@ -1351,7 +1353,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
     }
     setEditingWorkId(null);
     setWorkLang('en');
-    const nextFloor = String(projects.length + 1).padStart(2, '0');
+    const nextFloor = getNextProjectIndexLabel(projects);
     setWorkDraft({
       ...createEmptyProject(categories[0]?.id ?? ''),
       floor: nextFloor,
@@ -1960,15 +1962,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
   const cloudinaryConfigured = adminStorage.cloudinaryConfigured;
   const unreadCount = enquiries.filter((e) => e.status === 'NEW').length;
 
-  const filteredWorks = projects.filter((p) => {
-    const q = worksSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      p.title.toLowerCase().includes(q) ||
-      p.portfolioCategory.toLowerCase().includes(q) ||
-      p.year.toLowerCase().includes(q)
-    );
-  });
+  const filteredWorks = sortProjectsByIndex(
+    projects.filter((p) => {
+      const q = worksSearch.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.portfolioCategory.toLowerCase().includes(q) ||
+        p.year.toLowerCase().includes(q)
+      );
+    }),
+  );
 
   const filteredEnquiries = enquiries.filter((item) =>
     enquiryFilter === 'ALL' ? true : item.status === enquiryFilter,
@@ -3923,8 +3927,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     onChange={(e) =>
                       setWorkDraft((d) => ({ ...d, floor: e.target.value }))
                     }
-                    className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none"
+                    placeholder="01"
+                    className="w-full border-b border-black/25 focus:border-black py-2 text-[14px] focus:outline-none tabular-nums"
                   />
+                  <span className="mt-1 block font-mono text-[8.5px] tracking-[0.06em] uppercase text-[#666666]">
+                    Sets order (01 = first)
+                  </span>
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666] mb-1">

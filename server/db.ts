@@ -1,10 +1,11 @@
 import { createClient as createWebClient, type Client } from '@libsql/client/web';
 import crypto from 'node:crypto';
-import type {
-  EnquiryItem,
-  JournalEntry,
-  PortfolioCategoryItem,
-  ProjectItem,
+import {
+  sortProjectsByIndex,
+  type EnquiryItem,
+  type JournalEntry,
+  type PortfolioCategoryItem,
+  type ProjectItem,
 } from '../src/data/formtectureData.ts';
 import {
   createEmptySiteContent,
@@ -807,7 +808,7 @@ function parsePortfolioRows(
     'SERIES',
   ]);
 
-  const projects: ProjectItem[] = projRows.map((r) => {
+  const rawProjects: ProjectItem[] = projRows.map((r) => {
     const gallery = parseStringArray(r.gallery_json, true);
 
     let steps: ProjectItem['steps'] = [
@@ -876,6 +877,7 @@ function parsePortfolioRows(
       ...(translations ? { translations } : {}),
     };
   });
+  const projects: ProjectItem[] = sortProjectsByIndex(rawProjects);
 
   const journalEntries: JournalEntry[] = journalRows.map((r) => {
     const introParagraphs = parseStringArray(r.intro_paragraphs_json, false);
