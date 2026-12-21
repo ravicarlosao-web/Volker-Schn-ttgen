@@ -355,6 +355,8 @@ function createEmptyProject(defaultCategory: string): ProjectItem {
     lead: '',
     image: '',
     imageOrientation: 'horizontal',
+    detailImage: '',
+    detailImageOrientation: 'horizontal',
     gallery: [],
     steps: [
       { label: 'Material', text: '' },
@@ -1311,6 +1313,15 @@ export function AdminPage({ onExit }: AdminPageProps) {
       ...work,
       imageOrientation:
         work.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
+      detailImage: work.detailImage ?? '',
+      detailImageOrientation:
+        work.detailImageOrientation === 'vertical'
+          ? 'vertical'
+          : work.detailImageOrientation === 'horizontal'
+            ? 'horizontal'
+            : work.imageOrientation === 'vertical'
+              ? 'vertical'
+              : 'horizontal',
       gallery: Array.isArray(work.gallery) ? [...work.gallery] : [],
       steps: [
         { label: work.steps?.[0]?.label ?? 'Material', text: work.steps?.[0]?.text ?? '' },
@@ -1328,9 +1339,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
   };
 
   const resetWorkForm = () => {
-    const candidateUrls = [workDraft.image, ...(workDraft.gallery ?? [])].filter(
-      Boolean,
-    );
+    const candidateUrls = [
+      workDraft.image,
+      workDraft.detailImage ?? '',
+      ...(workDraft.gallery ?? []),
+    ].filter(Boolean);
     if (candidateUrls.length > 0) {
       void cleanupUnusedSessionUploads(candidateUrls);
     }
@@ -1395,10 +1408,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
       const cleanedGallery = (workDraft.gallery ?? [])
         .map((url) => url.trim())
         .filter(Boolean);
+      const cleanedDetailImage = (workDraft.detailImage ?? '').trim();
       const payload = {
         ...workDraft,
         imageOrientation:
           workDraft.imageOrientation === 'vertical' ? 'vertical' : 'horizontal',
+        detailImage: cleanedDetailImage,
+        detailImageOrientation: cleanedDetailImage
+          ? workDraft.detailImageOrientation === 'vertical'
+            ? 'vertical'
+            : 'horizontal'
+          : undefined,
         gallery: cleanedGallery,
         translations:
           Object.keys(cleanedTranslations).length > 0
@@ -1418,6 +1438,9 @@ export function AdminPage({ onExit }: AdminPageProps) {
         return;
       }
       sessionUploadedUrlsRef.current.delete(workDraft.image.trim());
+      if (cleanedDetailImage) {
+        sessionUploadedUrlsRef.current.delete(cleanedDetailImage);
+      }
       for (const galleryUrl of cleanedGallery) {
         sessionUploadedUrlsRef.current.delete(galleryUrl);
       }
@@ -3810,21 +3833,41 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           : 'border-black/20 bg-white'
                       }`}
                     >
-                      <img
-                        src={work.image}
-                        alt={work.title}
-                        className={
-                          work.imageOrientation === 'vertical'
-                            ? 'w-12 h-16 object-cover border border-black/15 shrink-0'
-                            : 'w-16 h-11 object-cover border border-black/15 shrink-0'
-                        }
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <img
+                          src={work.image}
+                          alt={work.title}
+                          title="Portfolio Card Photo"
+                          className={
+                            work.imageOrientation === 'vertical'
+                              ? 'w-12 h-16 object-cover border border-black/15 shrink-0'
+                              : 'w-16 h-11 object-cover border border-black/15 shrink-0'
+                          }
+                        />
+                        {work.detailImage?.trim() &&
+                          work.detailImage.trim() !== work.image.trim() && (
+                            <img
+                              src={work.detailImage}
+                              alt={`${work.title} — Opening`}
+                              title="Opening Photo Inside Artwork"
+                              className={
+                                work.detailImageOrientation === 'vertical'
+                                  ? 'w-10 h-14 object-cover border border-black shrink-0'
+                                  : 'w-14 h-10 object-cover border border-black shrink-0'
+                              }
+                            />
+                          )}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#666666]">
                           {work.floor} · {work.portfolioCategory} · {work.year} ·{' '}
                           {work.imageOrientation === 'vertical'
                             ? 'VERTICAL'
                             : 'HORIZONTAL'}
+                          {work.detailImage?.trim() &&
+                          work.detailImage.trim() !== work.image.trim()
+                            ? ' · 2 COVERS'
+                            : ''}
                           {work.gallery.length > 0
                             ? ` · +${work.gallery.length} PHOTO${work.gallery.length === 1 ? '' : 'S'}`
                             : ''}
@@ -4253,78 +4296,178 @@ export function AdminPage({ onExit }: AdminPageProps) {
                 </>
               )}
 
-              <div className="space-y-2.5 pt-2 border-t border-black/15">
-                <span className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-                  PRIMARY / INITIAL PHOTO FORMAT *
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {(
-                    [
-                      {
-                        value: 'horizontal',
-                        label: 'HORIZONTAL (16:10)',
-                        hint: 'Landscape opening frame when viewing work',
-                      },
-                      {
-                        value: 'vertical',
-                        label: 'VERTICAL (3:4)',
-                        hint: 'Portrait opening frame for tall sculptures',
-                      },
-                    ] as const
-                  ).map((opt) => {
-                    const active =
-                      (workDraft.imageOrientation ?? 'horizontal') === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() =>
-                          setWorkDraft((d) => ({
-                            ...d,
-                            imageOrientation: opt.value,
-                          }))
-                        }
-                        className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-black text-white border-black'
-                            : 'bg-white text-black border-black/25 hover:border-black'
-                        }`}
-                      >
-                        <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
-                          {opt.label}
-                        </span>
-                        <span
-                          className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
-                            active ? 'text-white/75' : 'text-[#666666]'
+              <div className="space-y-6 pt-3 border-t border-black/15">
+                <div className="space-y-3 border border-black/15 bg-[#fafafa] p-4">
+                  <div>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                      1. PORTFOLIO CARD PHOTO (CATEGORY GRID) *
+                    </span>
+                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                      Appears on the Portfolio category listing card (e.g. STONE / WOOD). Choose the photo that fits best visually alongside the other works.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        {
+                          value: 'horizontal',
+                          label: 'HORIZONTAL (16:10)',
+                          hint: 'Landscape card inside portfolio list',
+                        },
+                        {
+                          value: 'vertical',
+                          label: 'VERTICAL (3:4)',
+                          hint: 'Portrait card for tall sculptures',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active =
+                        (workDraft.imageOrientation ?? 'horizontal') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setWorkDraft((d) => ({
+                              ...d,
+                              imageOrientation: opt.value,
+                            }))
+                          }
+                          className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-black text-white border-black'
+                              : 'bg-white text-black border-black/25 hover:border-black'
                           }`}
                         >
-                          {opt.hint}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
+                            {opt.label}
+                          </span>
+                          <span
+                            className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
+                              active ? 'text-white/75' : 'text-[#666666]'
+                            }`}
+                          >
+                            {opt.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <ImageField
+                    label={
+                      workDraft.imageOrientation === 'vertical'
+                        ? 'PORTFOLIO CARD IMAGE (VERTICAL 3:4) *'
+                        : 'PORTFOLIO CARD IMAGE (HORIZONTAL 16:10) *'
+                    }
+                    value={workDraft.image}
+                    onChange={(url) => {
+                      const oldUrl = workDraft.image.trim();
+                      const stillUsed =
+                        oldUrl &&
+                        (oldUrl === (workDraft.detailImage ?? '').trim() ||
+                          workDraft.gallery.some((g) => g.trim() === oldUrl));
+                      if (!stillUsed) {
+                        discardReplacedSessionUrl(workDraft.image, url);
+                      }
+                      setWorkDraft((d) => ({ ...d, image: url }));
+                    }}
+                    onUploadFile={handleUploadImage}
+                    cloudinaryConfigured={cloudinaryConfigured}
+                    previewAspect={
+                      workDraft.imageOrientation === 'vertical'
+                        ? 'aspect-[3/4] max-w-[200px]'
+                        : 'aspect-[16/10] max-w-[320px]'
+                    }
+                  />
+                </div>
+
+                <div className="space-y-3 border border-black/15 bg-[#fafafa] p-4">
+                  <div>
+                    <span className="block font-mono text-[10px] tracking-[0.14em] uppercase text-black">
+                      2. OPENING PHOTO (WHEN ARTWORK IS OPENED · OPTIONAL)
+                    </span>
+                    <p className="mt-0.5 text-[12px] text-[#595959]">
+                      First large photo shown when someone opens this artwork page. Choose a different photo from the Portfolio Card above, or leave empty to reuse the Portfolio Card photo.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        {
+                          value: 'horizontal',
+                          label: 'HORIZONTAL (16:10)',
+                          hint: 'Landscape opening frame inside work page',
+                        },
+                        {
+                          value: 'vertical',
+                          label: 'VERTICAL (3:4)',
+                          hint: 'Portrait opening frame inside work page',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active =
+                        (workDraft.detailImageOrientation ?? 'horizontal') === opt.value;
+                      return (
+                        <button
+                          key={`detail-orient-${opt.value}`}
+                          type="button"
+                          onClick={() =>
+                            setWorkDraft((d) => ({
+                              ...d,
+                              detailImageOrientation: opt.value,
+                            }))
+                          }
+                          className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-black text-white border-black'
+                              : 'bg-white text-black border-black/25 hover:border-black'
+                          }`}
+                        >
+                          <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
+                            {opt.label}
+                          </span>
+                          <span
+                            className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
+                              active ? 'text-white/75' : 'text-[#666666]'
+                            }`}
+                          >
+                            {opt.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <ImageField
+                    label={
+                      workDraft.detailImageOrientation === 'vertical'
+                        ? 'OPENING PHOTO INSIDE ARTWORK (VERTICAL 3:4)'
+                        : 'OPENING PHOTO INSIDE ARTWORK (HORIZONTAL 16:10)'
+                    }
+                    value={workDraft.detailImage ?? ''}
+                    onChange={(url) => {
+                      const oldUrl = (workDraft.detailImage ?? '').trim();
+                      const stillUsed =
+                        oldUrl &&
+                        (oldUrl === workDraft.image.trim() ||
+                          workDraft.gallery.some((g) => g.trim() === oldUrl));
+                      if (!stillUsed) {
+                        discardReplacedSessionUrl(workDraft.detailImage, url);
+                      }
+                      setWorkDraft((d) => ({ ...d, detailImage: url }));
+                    }}
+                    onUploadFile={handleUploadImage}
+                    cloudinaryConfigured={cloudinaryConfigured}
+                    previewAspect={
+                      workDraft.detailImageOrientation === 'vertical'
+                        ? 'aspect-[3/4] max-w-[200px]'
+                        : 'aspect-[16/10] max-w-[320px]'
+                    }
+                    allowClear
+                  />
                 </div>
               </div>
-
-              <ImageField
-                label={
-                  workDraft.imageOrientation === 'vertical'
-                    ? 'PRIMARY / INITIAL ARTWORK PHOTO (VERTICAL 3:4) *'
-                    : 'PRIMARY / INITIAL ARTWORK PHOTO (HORIZONTAL 16:10) *'
-                }
-                value={workDraft.image}
-                onChange={(url) => {
-                  discardReplacedSessionUrl(workDraft.image, url);
-                  setWorkDraft((d) => ({ ...d, image: url }));
-                }}
-                onUploadFile={handleUploadImage}
-                cloudinaryConfigured={cloudinaryConfigured}
-                previewAspect={
-                  workDraft.imageOrientation === 'vertical'
-                    ? 'aspect-[3/4] max-w-[200px]'
-                    : 'aspect-[16/10] max-w-[320px]'
-                }
-              />
 
               <div className="space-y-4 pt-3 border-t border-black/15">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -4457,7 +4600,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
                             <button
                               type="button"
                               onClick={() => {
-                                discardReplacedSessionUrl(imgUrl);
+                                const trimmed = imgUrl.trim();
+                                const stillUsed =
+                                  trimmed &&
+                                  (trimmed === workDraft.image.trim() ||
+                                    trimmed === (workDraft.detailImage ?? '').trim() ||
+                                    workDraft.gallery.some(
+                                      (g, i) => i !== idx && g.trim() === trimmed,
+                                    ));
+                                if (!stillUsed) {
+                                  discardReplacedSessionUrl(imgUrl);
+                                }
                                 setWorkDraft((d) => ({
                                   ...d,
                                   gallery: d.gallery.filter((_, i) => i !== idx),
@@ -4474,7 +4627,17 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           label={`GALLERY PHOTO ${String(idx + 1).padStart(2, '0')}`}
                           value={imgUrl}
                           onChange={(url) => {
-                            discardReplacedSessionUrl(imgUrl, url);
+                            const trimmed = imgUrl.trim();
+                            const stillUsed =
+                              trimmed &&
+                              (trimmed === workDraft.image.trim() ||
+                                trimmed === (workDraft.detailImage ?? '').trim() ||
+                                workDraft.gallery.some(
+                                  (g, i) => i !== idx && g.trim() === trimmed,
+                                ));
+                            if (!stillUsed) {
+                              discardReplacedSessionUrl(imgUrl, url);
+                            }
                             setWorkDraft((d) => {
                               const next = [...d.gallery];
                               next[idx] = url;
@@ -4486,6 +4649,46 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           previewAspect="aspect-[4/3]"
                           allowClear
                         />
+                        {imgUrl.trim() && (
+                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-black/10">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWorkDraft((d) => ({
+                                  ...d,
+                                  image: imgUrl.trim(),
+                                }))
+                              }
+                              className={`px-2 py-1 border font-mono text-[9px] tracking-[0.1em] uppercase transition-colors cursor-pointer ${
+                                workDraft.image.trim() === imgUrl.trim()
+                                  ? 'bg-black text-white border-black'
+                                  : 'bg-white text-black border-black/25 hover:border-black'
+                              }`}
+                            >
+                              {workDraft.image.trim() === imgUrl.trim()
+                                ? '✓ PORTFOLIO CARD'
+                                : 'USE AS PORTFOLIO'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWorkDraft((d) => ({
+                                  ...d,
+                                  detailImage: imgUrl.trim(),
+                                }))
+                              }
+                              className={`px-2 py-1 border font-mono text-[9px] tracking-[0.1em] uppercase transition-colors cursor-pointer ${
+                                (workDraft.detailImage ?? '').trim() === imgUrl.trim()
+                                  ? 'bg-black text-white border-black'
+                                  : 'bg-white text-black border-black/25 hover:border-black'
+                              }`}
+                            >
+                              {(workDraft.detailImage ?? '').trim() === imgUrl.trim()
+                                ? '✓ OPENING PHOTO'
+                                : 'USE AS OPENING'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

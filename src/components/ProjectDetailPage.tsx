@@ -28,15 +28,27 @@ export function ProjectDetailPage({
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [is3DGalleryOpen, setIs3DGalleryOpen] = useState(false);
 
+  const hasSeparateDetailImage = Boolean(localizedProject.detailImage?.trim());
+  const openingPhoto = hasSeparateDetailImage
+    ? localizedProject.detailImage!.trim()
+    : localizedProject.image;
+  const openingOrientation: 'vertical' | 'horizontal' = hasSeparateDetailImage
+    ? localizedProject.detailImageOrientation === 'vertical'
+      ? 'vertical'
+      : 'horizontal'
+    : localizedProject.imageOrientation === 'vertical'
+      ? 'vertical'
+      : 'horizontal';
+
   const artworkPhotos = useMemo(() => {
     const ordered = [
-      localizedProject.image,
+      openingPhoto,
       ...(localizedProject.gallery ?? []),
     ]
       .map((src) => src?.trim())
       .filter((src): src is string => Boolean(src));
     return Array.from(new Set(ordered));
-  }, [localizedProject.image, localizedProject.gallery]);
+  }, [openingPhoto, localizedProject.gallery]);
 
   useEffect(() => {
     setActivePhotoIndex(0);
@@ -94,11 +106,7 @@ export function ProjectDetailPage({
           floor={localizedProject.floor}
           year={localizedProject.year}
           photos={artworkPhotos}
-          orientation={
-            localizedProject.imageOrientation === 'vertical'
-              ? 'vertical'
-              : 'horizontal'
-          }
+          orientation={openingOrientation}
           activeIndex={activePhotoIndex}
           onChangeIndex={setActivePhotoIndex}
           is3DOpen={is3DGalleryOpen}
@@ -215,8 +223,8 @@ export function ProjectDetailPage({
 
         {/* Artwork Documentation Gallery (unlimited photographs) */}
         {(() => {
-          const galleryImages = (localizedProject.gallery ?? []).filter((src) =>
-            Boolean(src?.trim()),
+          const galleryImages = (localizedProject.gallery ?? []).filter(
+            (src) => Boolean(src?.trim()) && src.trim() !== openingPhoto.trim(),
           );
           if (galleryImages.length === 0) return null;
 

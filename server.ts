@@ -1529,10 +1529,23 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
     const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const imageOrientation: 'vertical' | 'horizontal' =
       req.body?.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
+    const detailImage = normalizeAssetUrl(cleanString(req.body?.detailImage, 1200));
+    const detailImageOrientation: 'vertical' | 'horizontal' | undefined = detailImage
+      ? req.body?.detailImageOrientation === 'vertical'
+        ? 'vertical'
+        : 'horizontal'
+      : undefined;
 
     if (!rawSlug || !title || !lead || !isSafeAssetUrl(image)) {
       res.status(400).json({
         error: 'Work title, description, and a valid primary image URL are required.',
+      });
+      return;
+    }
+
+    if (detailImage && !isSafeAssetUrl(detailImage)) {
+      res.status(400).json({
+        error: 'The opening detail photo URL is invalid.',
       });
       return;
     }
@@ -1590,6 +1603,7 @@ app.post('/api/admin/projects', requireAdmin, async (req, res) => {
       lead,
       image,
       imageOrientation,
+      ...(detailImage ? { detailImage, detailImageOrientation } : {}),
       gallery,
       steps,
       featured: Boolean(req.body?.featured),
@@ -1625,9 +1639,20 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
     const image = normalizeAssetUrl(cleanString(req.body?.image, 1200));
     const imageOrientation: 'vertical' | 'horizontal' =
       req.body?.imageOrientation === 'vertical' ? 'vertical' : 'horizontal';
+    const detailImage = normalizeAssetUrl(cleanString(req.body?.detailImage, 1200));
+    const detailImageOrientation: 'vertical' | 'horizontal' | undefined = detailImage
+      ? req.body?.detailImageOrientation === 'vertical'
+        ? 'vertical'
+        : 'horizontal'
+      : undefined;
 
     if (!id || !title || !lead || !isSafeAssetUrl(image)) {
       res.status(400).json({ error: 'Invalid work payload.' });
+      return;
+    }
+
+    if (detailImage && !isSafeAssetUrl(detailImage)) {
+      res.status(400).json({ error: 'The opening detail photo URL is invalid.' });
       return;
     }
 
@@ -1689,6 +1714,8 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
       lead,
       image,
       imageOrientation,
+      detailImage,
+      ...(detailImageOrientation ? { detailImageOrientation } : {}),
       gallery,
       steps,
       featured: Boolean(req.body?.featured),
@@ -1697,7 +1724,11 @@ app.put('/api/admin/projects/:id', requireAdmin, async (req, res) => {
 
     await saveProject(item);
 
-    const nextSet = new Set<string>([image, ...gallery]);
+    const nextSet = new Set<string>([
+      image,
+      ...(detailImage ? [detailImage] : []),
+      ...gallery,
+    ]);
     const removedUrls = previousUrls.filter((u) => !nextSet.has(u));
     const cloudinaryCleanup = await cleanupOrphanedCloudinaryUrls(removedUrls);
 
