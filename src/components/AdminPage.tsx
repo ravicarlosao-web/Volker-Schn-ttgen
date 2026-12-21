@@ -91,7 +91,6 @@ function ImageField({
   onChange,
   onUploadFile,
   cloudinaryConfigured,
-  previewAspect = 'aspect-[16/10]',
   allowClear = false,
 }: ImageFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -154,11 +153,9 @@ function ImageField({
 
       {value ? (
         <div className="space-y-2.5">
-          <div
-            className={`w-full ${previewAspect} max-h-[240px] bg-black/5 border border-black/20 overflow-hidden`}
-          >
+          <div className="w-full min-h-[140px] max-h-[280px] bg-[#F4F4F4] border border-black/20 flex items-center justify-center p-2 overflow-hidden">
             {previewError ? (
-              <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#fafafa]">
+              <div className="w-full py-8 flex flex-col items-center justify-center p-4 text-center bg-[#fafafa]">
                 <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-red-700">
                   IMAGE PREVIEW UNAVAILABLE
                 </span>
@@ -171,7 +168,7 @@ function ImageField({
                 src={value}
                 alt={label}
                 onError={() => setPreviewError(true)}
-                className="w-full h-full object-cover"
+                className="max-h-[260px] w-auto max-w-full h-auto object-contain mx-auto block"
               />
             )}
           </div>
@@ -3389,18 +3386,11 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       <img
                         src={cat.image}
                         alt={cat.title}
-                        className={
-                          cat.imageOrientation === 'horizontal'
-                            ? 'w-20 h-12 object-cover border border-black/15 shrink-0'
-                            : 'w-14 h-20 object-cover border border-black/15 shrink-0'
-                        }
+                        className="max-w-[80px] max-h-[72px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black/15 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-                          {cat.code} · ID: {cat.id} ·{' '}
-                          {cat.imageOrientation === 'horizontal'
-                            ? 'HORIZONTAL'
-                            : 'VERTICAL'}
+                          {cat.code} · ID: {cat.id}
                         </span>
                         <h3 className="text-[18px] font-normal text-black truncate">
                           {cat.title}
@@ -3696,77 +3686,20 @@ export function AdminPage({ onExit }: AdminPageProps) {
               )}
 
               <div className="space-y-2 pt-2 border-t border-black/15">
-                <span className="block font-mono text-[10px] tracking-[0.12em] uppercase text-[#666666]">
-                  COVER PHOTO FORMAT *
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      {
-                        value: 'vertical',
-                        label: 'VERTICAL (3:4)',
-                        hint: 'Portrait editorial frame',
-                      },
-                      {
-                        value: 'horizontal',
-                        label: 'HORIZONTAL (16:10)',
-                        hint: 'Compact corner frame beside text',
-                      },
-                    ] as const
-                  ).map((opt) => {
-                    const active =
-                      (categoryDraft.imageOrientation ?? 'vertical') === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() =>
-                          setCategoryDraft((d) => ({
-                            ...d,
-                            imageOrientation: opt.value,
-                          }))
-                        }
-                        className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-black text-white border-black'
-                            : 'bg-white text-black border-black/25 hover:border-black'
-                        }`}
-                      >
-                        <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
-                          {opt.label}
-                        </span>
-                        <span
-                          className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
-                            active ? 'text-white/75' : 'text-[#666666]'
-                          }`}
-                        >
-                          {opt.hint}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <p className="text-[12px] text-[#595959]">
+                  The frame adapts automatically to each photo&apos;s natural proportions so horizontal, vertical, square, panoramic, or tall images always appear complete without cropping or zooming.
+                </p>
+                <ImageField
+                  label="CATEGORY COVER PHOTO *"
+                  value={categoryDraft.image}
+                  onChange={(url) => {
+                    discardReplacedSessionUrl(categoryDraft.image, url);
+                    setCategoryDraft((d) => ({ ...d, image: url }));
+                  }}
+                  onUploadFile={handleUploadImage}
+                  cloudinaryConfigured={cloudinaryConfigured}
+                />
               </div>
-
-              <ImageField
-                label={
-                  categoryDraft.imageOrientation === 'horizontal'
-                    ? 'CATEGORY HORIZONTAL COVER (16:10) *'
-                    : 'CATEGORY VERTICAL THUMBNAIL (3:4) *'
-                }
-                value={categoryDraft.image}
-                onChange={(url) => {
-                  discardReplacedSessionUrl(categoryDraft.image, url);
-                  setCategoryDraft((d) => ({ ...d, image: url }));
-                }}
-                onUploadFile={handleUploadImage}
-                cloudinaryConfigured={cloudinaryConfigured}
-                previewAspect={
-                  categoryDraft.imageOrientation === 'horizontal'
-                    ? 'aspect-[16/10] max-w-[280px]'
-                    : 'aspect-[3/4] max-w-[180px]'
-                }
-              />
 
               <button
                 type="submit"
@@ -3838,11 +3771,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                           src={work.image}
                           alt={work.title}
                           title="Portfolio Card Photo"
-                          className={
-                            work.imageOrientation === 'vertical'
-                              ? 'w-12 h-16 object-cover border border-black/15 shrink-0'
-                              : 'w-16 h-11 object-cover border border-black/15 shrink-0'
-                          }
+                          className="max-w-[72px] max-h-[64px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black/15 shrink-0"
                         />
                         {work.detailImage?.trim() &&
                           work.detailImage.trim() !== work.image.trim() && (
@@ -3850,20 +3779,13 @@ export function AdminPage({ onExit }: AdminPageProps) {
                               src={work.detailImage}
                               alt={`${work.title} — Opening`}
                               title="Opening Photo Inside Artwork"
-                              className={
-                                work.detailImageOrientation === 'vertical'
-                                  ? 'w-10 h-14 object-cover border border-black shrink-0'
-                                  : 'w-14 h-10 object-cover border border-black shrink-0'
-                              }
+                              className="max-w-[64px] max-h-[56px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black shrink-0"
                             />
                           )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#666666]">
-                          {work.floor} · {work.portfolioCategory} · {work.year} ·{' '}
-                          {work.imageOrientation === 'vertical'
-                            ? 'VERTICAL'
-                            : 'HORIZONTAL'}
+                          {work.floor} · {work.portfolioCategory} · {work.year}
                           {work.detailImage?.trim() &&
                           work.detailImage.trim() !== work.image.trim()
                             ? ' · 2 COVERS'
@@ -4303,63 +4225,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       1. PORTFOLIO CARD PHOTO (CATEGORY GRID) *
                     </span>
                     <p className="mt-0.5 text-[12px] text-[#595959]">
-                      Appears on the Portfolio category listing card (e.g. STONE / WOOD). Choose the photo that fits best visually alongside the other works.
+                      Appears on the Portfolio category listing card (e.g. STONE / WOOD). The frame adapts automatically to the complete photo — no horizontal/vertical selection needed.
                     </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(
-                      [
-                        {
-                          value: 'horizontal',
-                          label: 'HORIZONTAL (16:10)',
-                          hint: 'Landscape card inside portfolio list',
-                        },
-                        {
-                          value: 'vertical',
-                          label: 'VERTICAL (3:4)',
-                          hint: 'Portrait card for tall sculptures',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active =
-                        (workDraft.imageOrientation ?? 'horizontal') === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() =>
-                            setWorkDraft((d) => ({
-                              ...d,
-                              imageOrientation: opt.value,
-                            }))
-                          }
-                          className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-black text-white border-black'
-                              : 'bg-white text-black border-black/25 hover:border-black'
-                          }`}
-                        >
-                          <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
-                            {opt.label}
-                          </span>
-                          <span
-                            className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
-                              active ? 'text-white/75' : 'text-[#666666]'
-                            }`}
-                          >
-                            {opt.hint}
-                          </span>
-                        </button>
-                      );
-                    })}
                   </div>
 
                   <ImageField
-                    label={
-                      workDraft.imageOrientation === 'vertical'
-                        ? 'PORTFOLIO CARD IMAGE (VERTICAL 3:4) *'
-                        : 'PORTFOLIO CARD IMAGE (HORIZONTAL 16:10) *'
-                    }
+                    label="PORTFOLIO CARD IMAGE *"
                     value={workDraft.image}
                     onChange={(url) => {
                       const oldUrl = workDraft.image.trim();
@@ -4374,11 +4245,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     }}
                     onUploadFile={handleUploadImage}
                     cloudinaryConfigured={cloudinaryConfigured}
-                    previewAspect={
-                      workDraft.imageOrientation === 'vertical'
-                        ? 'aspect-[3/4] max-w-[200px]'
-                        : 'aspect-[16/10] max-w-[320px]'
-                    }
                   />
                 </div>
 
@@ -4388,63 +4254,12 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       2. OPENING PHOTO (WHEN ARTWORK IS OPENED · OPTIONAL)
                     </span>
                     <p className="mt-0.5 text-[12px] text-[#595959]">
-                      First large photo shown when someone opens this artwork page. Choose a different photo from the Portfolio Card above, or leave empty to reuse the Portfolio Card photo.
+                      First large photo shown when someone opens this artwork page. Choose a different photo from the Portfolio Card above, or leave empty to reuse it. Always shown complete at its natural proportions.
                     </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(
-                      [
-                        {
-                          value: 'horizontal',
-                          label: 'HORIZONTAL (16:10)',
-                          hint: 'Landscape opening frame inside work page',
-                        },
-                        {
-                          value: 'vertical',
-                          label: 'VERTICAL (3:4)',
-                          hint: 'Portrait opening frame inside work page',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active =
-                        (workDraft.detailImageOrientation ?? 'horizontal') === opt.value;
-                      return (
-                        <button
-                          key={`detail-orient-${opt.value}`}
-                          type="button"
-                          onClick={() =>
-                            setWorkDraft((d) => ({
-                              ...d,
-                              detailImageOrientation: opt.value,
-                            }))
-                          }
-                          className={`px-3 py-2.5 border text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-black text-white border-black'
-                              : 'bg-white text-black border-black/25 hover:border-black'
-                          }`}
-                        >
-                          <span className="block font-mono text-[10px] tracking-[0.12em] uppercase">
-                            {opt.label}
-                          </span>
-                          <span
-                            className={`block font-mono text-[9px] tracking-[0.08em] uppercase mt-0.5 ${
-                              active ? 'text-white/75' : 'text-[#666666]'
-                            }`}
-                          >
-                            {opt.hint}
-                          </span>
-                        </button>
-                      );
-                    })}
                   </div>
 
                   <ImageField
-                    label={
-                      workDraft.detailImageOrientation === 'vertical'
-                        ? 'OPENING PHOTO INSIDE ARTWORK (VERTICAL 3:4)'
-                        : 'OPENING PHOTO INSIDE ARTWORK (HORIZONTAL 16:10)'
-                    }
+                    label="OPENING PHOTO INSIDE ARTWORK (OPTIONAL)"
                     value={workDraft.detailImage ?? ''}
                     onChange={(url) => {
                       const oldUrl = (workDraft.detailImage ?? '').trim();
@@ -4459,11 +4274,6 @@ export function AdminPage({ onExit }: AdminPageProps) {
                     }}
                     onUploadFile={handleUploadImage}
                     cloudinaryConfigured={cloudinaryConfigured}
-                    previewAspect={
-                      workDraft.detailImageOrientation === 'vertical'
-                        ? 'aspect-[3/4] max-w-[200px]'
-                        : 'aspect-[16/10] max-w-[320px]'
-                    }
                     allowClear
                   />
                 </div>
@@ -4905,7 +4715,7 @@ export function AdminPage({ onExit }: AdminPageProps) {
                       <img
                         src={entry.image}
                         alt={entry.title}
-                        className="w-16 h-16 object-cover border border-black/15 shrink-0"
+                        className="max-w-[72px] max-h-[64px] w-auto h-auto object-contain bg-[#F4F4F4] border border-black/15 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#666666]">

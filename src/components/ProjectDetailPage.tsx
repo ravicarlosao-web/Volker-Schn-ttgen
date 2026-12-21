@@ -235,12 +235,9 @@ export function ProjectDetailPage({
                 ? 'grid-cols-1 md:grid-cols-2'
                 : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 
-          const aspectClass =
-            galleryImages.length <= 2 ? 'aspect-[4/3]' : 'aspect-[3/4]';
-
           return (
             <section className="mt-16 lg:mt-20">
-              <div className={`grid ${gridClass} gap-6`}>
+              <div className={`grid ${gridClass} gap-6 items-start`}>
                 {galleryImages.map((imgSrc, index) => {
                   const targetIdx = artworkPhotos.indexOf(imgSrc.trim());
                   return (
@@ -249,13 +246,13 @@ export function ProjectDetailPage({
                       type="button"
                       onClick={() => handleOpen3DAt(targetIdx >= 0 ? targetIdx : 0)}
                       aria-label={`${localizedProject.title} — ${t.gallery.open3d} (${index + 1})`}
-                      className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2] group cursor-pointer block text-left focus-visible:outline-2 focus-visible:outline-black`}
+                      className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center group cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-black"
                     >
                       <ArchitecturalImage
                         src={imgSrc}
                         alt={`${localizedProject.title} — ${index + 1}`}
                         fallbackTitle={`${localizedProject.title} (${index + 1})`}
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        className="w-full h-auto max-h-[85vh] object-contain mx-auto block transition-opacity duration-500 group-hover:opacity-90"
                       />
                     </button>
                   );

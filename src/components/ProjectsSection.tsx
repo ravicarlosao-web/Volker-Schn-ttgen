@@ -22,7 +22,6 @@ interface CategoryRowProps {
 
 function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const isHorizontal = category.imageOrientation === 'horizontal';
 
   const { scrollYProgress } = useScroll({
     target: rowRef,
@@ -34,18 +33,15 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
   const imageClip = useTransform(
     scrollYProgress,
     [0, 1],
-    ['inset(20% 0% 0% 0%)', 'inset(0% 0% 0% 0%)'],
+    ['inset(16% 0% 0% 0%)', 'inset(0% 0% 0% 0%)'],
   );
-  const imageScale = useTransform(scrollYProgress, [0, 1], [1.1, 1]);
 
   return (
     <div ref={rowRef} className="relative z-0">
       <button
         type="button"
         onClick={() => onSelectCategory(category.id)}
-        className={`relative w-full text-left ${
-          isHorizontal ? 'py-7 lg:py-9' : 'py-9 lg:py-11'
-        } px-2 sm:px-3 grid grid-cols-1 md:grid-cols-12 gap-6 items-center group cursor-pointer bg-white hover:bg-black transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-black`}
+        className="relative w-full text-left py-7 lg:py-9 px-2 sm:px-3 grid grid-cols-1 md:grid-cols-12 gap-6 items-center group cursor-pointer bg-white hover:bg-black transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-black"
       >
         {/* Index Code */}
         <motion.div style={{ y: rowY, opacity: rowOpacity }} className="md:col-span-2">
@@ -84,24 +80,18 @@ function CategoryRow({ category, onSelectCategory }: CategoryRowProps) {
           />
         </motion.div>
 
-        {/* Scroll-Entering Full-Color Category Photograph (Vertical 3:4 or Corner Horizontal 16:10) */}
+        {/* Scroll-Entering Full-Color Category Photograph (adapts automatically to complete natural proportions) */}
         <div className="md:col-span-4 flex justify-start md:justify-end items-center md:group-hover:-translate-x-3 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]">
           <motion.div
             style={{ clipPath: imageClip }}
-            className={
-              isHorizontal
-                ? 'aspect-[16/10] w-full max-w-full sm:max-w-[320px] md:max-w-[260px] lg:max-w-[300px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
-                : 'aspect-[3/4] w-full max-w-[260px] sm:max-w-[300px] md:max-w-[240px] lg:max-w-[265px] overflow-hidden bg-[#F2F2F2] group-hover:bg-[#171717] transition-colors duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
-            }
+            className="w-full max-w-full md:max-w-[300px] lg:max-w-[340px] flex justify-start md:justify-end overflow-hidden bg-transparent"
           >
-            <motion.div style={{ scale: imageScale }} className="w-full h-full">
-              <ArchitecturalImage
-                src={category.image}
-                alt={category.title}
-                fallbackTitle={category.title}
-                className="w-full h-full object-cover group-hover:scale-[1.035] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
-              />
-            </motion.div>
+            <ArchitecturalImage
+              src={category.image}
+              alt={category.title}
+              fallbackTitle={category.title}
+              className="w-auto max-w-full md:max-w-[300px] lg:max-w-[340px] max-h-[340px] h-auto object-contain block"
+            />
           </motion.div>
         </div>
       </button>

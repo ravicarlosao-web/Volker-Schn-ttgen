@@ -217,25 +217,22 @@ export function JournalDetailPage({
                 ? 'grid-cols-1 md:grid-cols-2'
                 : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 
-          const aspectClass =
-            extraPhotos.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]';
-
           return (
             <section className="mt-16 lg:mt-20 pt-8 border-t border-black/15">
-              <div className={`grid ${gridClass} gap-6`}>
+              <div className={`grid ${gridClass} gap-6 items-start`}>
                 {extraPhotos.map((imgSrc, index) => (
                   <button
                     key={`${loc.id}-journal-gallery-${index}`}
                     type="button"
                     onClick={() => handleOpen3DAt(index + 1)}
                     aria-label={`${loc.title} — ${galleryT.open3d} (${index + 2})`}
-                    className={`${aspectClass} w-full overflow-hidden bg-[#F2F2F2] group cursor-pointer focus-visible:outline-2 focus-visible:outline-black block text-left`}
+                    className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center group cursor-pointer focus-visible:outline-2 focus-visible:outline-black text-left"
                   >
                     <ArchitecturalImage
                       src={imgSrc}
                       alt={`${loc.title} — ${index + 2}`}
                       fallbackTitle={`${loc.title} (${index + 2})`}
-                      className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                      className="w-full h-auto max-h-[85vh] object-contain mx-auto block transition-opacity duration-500 group-hover:opacity-90"
                     />
                   </button>
                 ))}

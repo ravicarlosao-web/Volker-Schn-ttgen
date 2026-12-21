@@ -76,22 +76,22 @@ export function PracticeSection() {
           {/* Spatial Study Photo */}
           <div className="lg:col-span-6">
             <RevealBlock>
-              <div className="aspect-[4/3] sm:aspect-[4/4.1] w-full overflow-hidden bg-[#F2F2F2]">
-                {practiceImage ? (
+              {practiceImage ? (
+                <div className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center">
                   <ArchitecturalImage
                     src={practiceImage}
                     alt="Sculptor studio workbench"
                     fallbackTitle="PRACTICE"
-                    className="w-full h-full object-cover"
+                    className="w-full h-auto max-h-[78vh] object-contain mx-auto block"
                   />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center border border-black/15">
-                    <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
-                      PRACTICE ARCHIVE
-                    </span>
-                  </div>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="aspect-[4/3] w-full flex items-center justify-center bg-[#F2F2F2] border border-black/15">
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#666666]">
+                    PRACTICE ARCHIVE
+                  </span>
+                </div>
+              )}
             </RevealBlock>
           </div>
 

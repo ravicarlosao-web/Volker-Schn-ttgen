@@ -63,16 +63,18 @@ export function ArtworkGalleryStage({
   const currentSrc = safePhotos[safeIndex] ?? '';
 
   const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
-  const [portraitBySrc, setPortraitBySrc] = useState<Record<string, boolean>>({});
+  const [ratioBySrc, setRatioBySrc] = useState<Record<string, number>>({});
   const touchStartXRef = useRef<number | null>(null);
 
   const handleImageLoad = useCallback(
     (src: string, e: React.SyntheticEvent<HTMLImageElement>) => {
       const img = e.currentTarget;
       if (!img.naturalWidth || !img.naturalHeight) return;
-      const isPortrait = img.naturalHeight > img.naturalWidth * 1.05;
-      setPortraitBySrc((prev) =>
-        prev[src] === isPortrait ? prev : { ...prev, [src]: isPortrait },
+      const ratio = img.naturalWidth / img.naturalHeight;
+      setRatioBySrc((prev) =>
+        prev[src] !== undefined && Math.abs(prev[src] - ratio) < 0.01
+          ? prev
+          : { ...prev, [src]: ratio },
       );
     },
     [],
@@ -121,33 +123,16 @@ export function ArtworkGalleryStage({
 
   const formatNum = (n: number) => String(n + 1).padStart(2, '0');
 
-  const isVerticalPrimary = orientation === 'vertical';
-  const currentNaturalIsPortrait = portraitBySrc[currentSrc];
-  const currentFitsFrame =
-    currentNaturalIsPortrait === undefined
-      ? true
-      : isVerticalPrimary === currentNaturalIsPortrait;
-
   return (
     <>
       <div className="mt-8 sm:mt-10">
-        {/* Pure Uncluttered Photograph Viewport (invisible edge + center zones keep photos the focus) */}
+        {/* Adaptive Full-Image Viewport (always shows complete uncropped photograph; invisible edge + center zones keep photos the focus) */}
         <div
-          className={
-            isVerticalPrimary
-              ? 'relative w-full overflow-hidden bg-[#F4F4F4] py-4 sm:py-6 px-3 sm:px-6 select-none'
-              : 'relative aspect-[4/3] sm:aspect-[16/10] max-h-[78vh] w-full overflow-hidden bg-[#F2F2F2] select-none'
-          }
+          className="relative w-full min-h-[220px] sm:min-h-[300px] overflow-hidden bg-[#F4F4F4] flex items-center justify-center p-2 sm:p-4 select-none"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div
-            className={
-              isVerticalPrimary
-                ? 'relative aspect-[3/4] w-full max-w-[340px] sm:max-w-[440px] md:max-w-[490px] lg:max-w-[520px] max-h-[76vh] mx-auto overflow-hidden bg-[#EAEAEA]'
-                : 'relative w-full h-full overflow-hidden'
-            }
-          >
+          <div className="relative w-full flex items-center justify-center">
             <AnimatePresence initial={false} mode="wait" custom={slideDirection}>
               <motion.div
                 key={`${currentSrc}-${safeIndex}`}
@@ -167,16 +152,14 @@ export function ArtworkGalleryStage({
                   duration: shouldReduceMotion ? 0.01 : 0.32,
                   ease: EASE_OUT_EXPO,
                 }}
-                className="w-full h-full"
+                className="w-full flex items-center justify-center"
               >
                 <ArchitecturalImage
                   src={currentSrc}
                   alt={`${title} (${year}) — ${safeIndex + 1}/${count}`}
                   fallbackTitle={title}
                   onLoad={(e) => handleImageLoad(currentSrc, e)}
-                  className={`w-full h-full ${
-                    currentFitsFrame ? 'object-cover' : 'object-contain'
-                  }`}
+                  className="w-auto max-w-full max-h-[78vh] h-auto mx-auto block object-contain"
                 />
               </motion.div>
             </AnimatePresence>
@@ -226,7 +209,7 @@ export function ArtworkGalleryStage({
                     onClick={() => selectIndex(idx)}
                     aria-label={`${gt.plateLabel} ${idx + 1}`}
                     aria-current={isActive ? 'true' : undefined}
-                    className={`relative shrink-0 w-16 h-12 sm:w-20 sm:h-14 overflow-hidden bg-[#F2F2F2] transition-all duration-200 cursor-pointer border ${
+                    className={`relative shrink-0 h-12 sm:h-14 bg-[#F2F2F2] flex items-center justify-center overflow-hidden transition-all duration-200 cursor-pointer border ${
                       isActive
                         ? 'border-black opacity-100'
                         : 'border-black/15 opacity-55 hover:opacity-90 hover:border-black/40'
@@ -236,7 +219,8 @@ export function ArtworkGalleryStage({
                       src={src}
                       alt={`${title} — ${idx + 1}`}
                       fallbackTitle={`${idx + 1}`}
-                      className="w-full h-full object-cover"
+                      onLoad={(e) => handleImageLoad(src, e)}
+                      className="h-full w-auto max-w-[110px] object-contain block"
                     />
                   </button>
                 );
@@ -258,7 +242,7 @@ export function ArtworkGalleryStage({
           year={year}
           photos={safePhotos}
           orientation={orientation}
-          portraitBySrc={portraitBySrc}
+          ratioBySrc={ratioBySrc}
           onImageLoad={handleImageLoad}
           activeIndex={safeIndex}
           onChangeIndex={onChangeIndex}
@@ -275,7 +259,7 @@ interface Artwork3DGalleryModalProps {
   year: string;
   photos: string[];
   orientation: 'vertical' | 'horizontal';
-  portraitBySrc: Record<string, boolean>;
+  ratioBySrc: Record<string, number>;
   onImageLoad: (src: string, e: React.SyntheticEvent<HTMLImageElement>) => void;
   activeIndex: number;
   onChangeIndex: (index: number) => void;
@@ -288,7 +272,7 @@ function Artwork3DGalleryModal({
   year,
   photos,
   orientation,
-  portraitBySrc,
+  ratioBySrc,
   onImageLoad,
   activeIndex,
   onChangeIndex,
@@ -508,34 +492,40 @@ function Artwork3DGalleryModal({
     });
   };
 
-  // Responsive card dimensions and spacing for the 3D spatial corridor
+  // Responsive natural-ratio card dimensions and spacing for the 3D spatial corridor
   const isMobile = stageWidth < 640;
-  const activeSrc = photos[safeIndex] ?? '';
-  const activePortrait = portraitBySrc[activeSrc];
-  const isVerticalModal =
-    activePortrait !== undefined ? activePortrait : orientation === 'vertical';
-
+  const fallbackRatio = orientation === 'vertical' ? 0.75 : 1.45;
   const maxCardHeight = Math.max(
-    240,
-    Math.round(stageHeight * (isMobile ? 0.8 : 0.74)),
+    220,
+    Math.round(stageHeight * (isMobile ? 0.8 : 0.78)),
   );
-  const centerCardWidth = isVerticalModal
-    ? isMobile
-      ? Math.min(stageWidth - 68, Math.round(maxCardHeight * 0.75), 320)
-      : Math.min(stageWidth * 0.36, Math.round(maxCardHeight * 0.75), 440)
-    : isMobile
-      ? Math.min(stageWidth - 44, 360)
-      : Math.min(stageWidth * 0.56, Math.round(maxCardHeight / 0.65), 720);
-  const centerCardHeight = isVerticalModal
-    ? Math.min(maxCardHeight, Math.round(centerCardWidth / 0.75))
-    : Math.min(maxCardHeight, Math.round(centerCardWidth * 0.65));
-  const lateralStep = isVerticalModal
-    ? isMobile
-      ? centerCardWidth * 0.84
-      : centerCardWidth * 0.94
-    : isMobile
-      ? centerCardWidth * 0.74
-      : centerCardWidth * 0.68;
+  const maxCardWidth = isMobile
+    ? Math.max(220, stageWidth - 40)
+    : Math.max(320, Math.min(Math.round(stageWidth * 0.68), 940));
+
+  const getCardDims = (src: string) => {
+    const rawRatio = ratioBySrc[src];
+    const ratio =
+      rawRatio !== undefined && Number.isFinite(rawRatio) && rawRatio > 0
+        ? rawRatio
+        : fallbackRatio;
+    let width = maxCardWidth;
+    let height = width / ratio;
+    if (height > maxCardHeight) {
+      height = maxCardHeight;
+      width = height * ratio;
+    }
+    return {
+      width: Math.max(120, Math.round(width)),
+      height: Math.max(120, Math.round(height)),
+    };
+  };
+
+  const activeDims = getCardDims(photos[safeIndex] ?? '');
+  const lateralStep = Math.max(
+    activeDims.width * (isMobile ? 0.8 : 0.72),
+    isMobile ? 210 : 320,
+  );
 
   const getSignedOffset = (index: number) => {
     let offset = index - safeIndex;
@@ -637,8 +627,8 @@ function Artwork3DGalleryModal({
               <div
                 style={{
                   transformStyle: 'preserve-3d',
-                  width: centerCardWidth,
-                  height: centerCardHeight,
+                  width: 0,
+                  height: 0,
                 }}
                 className="relative"
               >
@@ -647,6 +637,7 @@ function Artwork3DGalleryModal({
                   const absOffset = Math.abs(offset);
                   if (absOffset > 3) return null;
 
+                  const cardDims = getCardDims(src);
                   const isCenter = offset === 0;
                   const x = offset * lateralStep;
                   const z = -absOffset * (isMobile ? 165 : 230);
@@ -677,7 +668,10 @@ function Artwork3DGalleryModal({
                       }}
                       style={{
                         position: 'absolute',
-                        inset: 0,
+                        left: -cardDims.width / 2,
+                        top: -cardDims.height / 2,
+                        width: cardDims.width,
+                        height: cardDims.height,
                         zIndex: 40 - absOffset,
                         transformStyle: 'preserve-3d',
                         transformOrigin: 'center center',
@@ -704,7 +698,7 @@ function Artwork3DGalleryModal({
                             ? `${title} — ${gt.inspectDetail}`
                             : `${gt.plateLabel} ${idx + 1}`
                         }
-                        className={`relative w-full h-full overflow-hidden bg-[#111111] cursor-pointer block focus-visible:outline-2 focus-visible:outline-white transition-[border-color] duration-300 ${
+                        className={`relative w-full h-full overflow-hidden bg-[#111111] flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white transition-[border-color] duration-300 ${
                           isCenter
                             ? 'border border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.85)]'
                             : 'border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.65)] hover:border-white/35'
@@ -715,12 +709,7 @@ function Artwork3DGalleryModal({
                           alt={`${title} — ${idx + 1}/${count}`}
                           fallbackTitle={`${title} (${idx + 1})`}
                           onLoad={(e) => onImageLoad(src, e)}
-                          className={`w-full h-full pointer-events-none ${
-                            portraitBySrc[src] === undefined ||
-                            portraitBySrc[src] === isVerticalModal
-                              ? 'object-cover'
-                              : 'object-contain bg-[#0E0E0E]'
-                          }`}
+                          className="w-full h-full object-contain pointer-events-none block"
                         />
                       </button>
 
@@ -844,9 +833,9 @@ function Artwork3DGalleryModal({
                     type="button"
                     onClick={() => onChangeIndex(idx)}
                     aria-label={`${gt.plateLabel} ${idx + 1}`}
-                    className={`shrink-0 w-12 h-9 sm:w-14 sm:h-10 overflow-hidden border transition-all cursor-pointer ${
+                    className={`shrink-0 h-9 sm:h-10 bg-[#111111] flex items-center justify-center overflow-hidden border transition-all cursor-pointer ${
                       isActive
-                        ? 'border-white opacity-100 scale-105'
+                        ? 'border-white opacity-100'
                         : 'border-white/20 opacity-45 hover:opacity-85'
                     }`}
                   >
@@ -854,7 +843,8 @@ function Artwork3DGalleryModal({
                       src={src}
                       alt={`${title} — ${idx + 1}`}
                       fallbackTitle={`${idx + 1}`}
-                      className="w-full h-full object-cover"
+                      onLoad={(e) => onImageLoad(src, e)}
+                      className="h-full w-auto max-w-[88px] object-contain block"
                     />
                   </button>
                 );

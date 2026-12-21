@@ -122,120 +122,61 @@ export function PortfolioCataloguePage({
             onClick={() => onSelectProject(leadWork)}
             className="w-full text-left group cursor-pointer block focus-visible:outline-2 focus-visible:outline-black"
           >
-            {leadWork.imageOrientation === 'vertical' ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center pb-12 border-b border-black/15">
-                <div className="lg:col-span-5">
-                  <div className="aspect-[3/4] w-full max-w-[400px] lg:max-w-none overflow-hidden bg-[#F2F2F2]">
-                    <ArchitecturalImage
-                      src={leadWork.image}
-                      alt={`${leadWork.title} (${leadWork.year})`}
-                      fallbackTitle={leadWork.title}
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
-                    />
-                  </div>
-                </div>
+            <div className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center p-2 sm:p-4">
+              <ArchitecturalImage
+                src={leadWork.image}
+                alt={`${leadWork.title} (${leadWork.year})`}
+                fallbackTitle={leadWork.title}
+                className="w-auto max-w-full max-h-[72vh] h-auto object-contain mx-auto block transition-opacity duration-500 group-hover:opacity-92"
+              />
+            </div>
 
-                <div className="lg:col-span-7 flex flex-col justify-between">
-                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-black/15">
-                    <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666] tabular-nums">
-                      {leadWork.floor}
-                    </span>
+            <div className="pt-5 pb-12 border-b border-black/15">
+              <div className="flex items-center justify-between gap-4">
+                <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666] tabular-nums">
+                  {leadWork.floor}
+                </span>
+                <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666]">
+                  {getCategoryFilterLabel(
+                    leadWork.portfolioCategory,
+                    language,
+                    categoryMap.get(leadWork.portfolioCategory)?.title,
+                    categoryMap.get(leadWork.portfolioCategory),
+                    staticCodePurged,
+                  )}
+                </span>
+              </div>
+
+              <div className="mt-3 flex items-baseline justify-between gap-4">
+                <RevealLine className="flex-1 min-w-0">
+                  <h2 className="text-[23px] sm:text-[29px] leading-[1.12] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
+                    {leadWork.title}
+                  </h2>
+                </RevealLine>
+                <ArrowUpRight
+                  className="w-5 h-5 text-black shrink-0 group-hover:rotate-45 group-hover:translate-x-1 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                  strokeWidth={1.25}
+                  aria-hidden="true"
+                />
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="lg:col-span-6">
+                  <RevealLine delay={0.05}>
                     <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666]">
-                      {getCategoryFilterLabel(
-                        leadWork.portfolioCategory,
-                        language,
-                        categoryMap.get(leadWork.portfolioCategory)?.title,
-                        categoryMap.get(leadWork.portfolioCategory),
-                        staticCodePurged,
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="mt-6 flex items-baseline justify-between gap-4">
-                    <RevealLine className="flex-1 min-w-0">
-                      <h2 className="text-[25px] sm:text-[32px] lg:text-[36px] leading-[1.08] font-normal tracking-[-0.025em] text-black group-hover:opacity-75 transition-opacity">
-                        {leadWork.title}
-                      </h2>
-                    </RevealLine>
-                    <ArrowUpRight
-                      className="w-5 h-5 text-black shrink-0 group-hover:rotate-45 group-hover:translate-x-1 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
-                      strokeWidth={1.25}
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  <RevealLine delay={0.05} className="mt-4">
-                    <span className="block font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666]">
                       {leadWork.location} &nbsp;·&nbsp; {leadWork.year}
                     </span>
                   </RevealLine>
-
-                  <RevealBlock delay={0.08} className="mt-5">
-                    <p className="text-[14px] sm:text-[15px] leading-[1.52] text-[#262626] max-w-[500px]">
+                </div>
+                <div className="lg:col-span-6">
+                  <RevealBlock delay={0.08}>
+                    <p className="text-[14px] leading-[1.52] text-[#262626] max-w-[460px]">
                       {leadWork.lead}
                     </p>
                   </RevealBlock>
                 </div>
               </div>
-            ) : (
-              <>
-                <div className="aspect-[16/9] lg:aspect-[16/8.6] w-full overflow-hidden bg-[#F2F2F2]">
-                  <ArchitecturalImage
-                    src={leadWork.image}
-                    alt={`${leadWork.title} (${leadWork.year})`}
-                    fallbackTitle={leadWork.title}
-                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
-                  />
-                </div>
-
-                <div className="pt-5 pb-12 border-b border-black/15">
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666] tabular-nums">
-                      {leadWork.floor}
-                    </span>
-                    <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666]">
-                      {getCategoryFilterLabel(
-                        leadWork.portfolioCategory,
-                        language,
-                        categoryMap.get(leadWork.portfolioCategory)?.title,
-                        categoryMap.get(leadWork.portfolioCategory),
-                        staticCodePurged,
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 flex items-baseline justify-between gap-4">
-                    <RevealLine className="flex-1 min-w-0">
-                      <h2 className="text-[23px] sm:text-[29px] leading-[1.12] font-normal tracking-[-0.02em] text-black group-hover:opacity-75 transition-opacity">
-                        {leadWork.title}
-                      </h2>
-                    </RevealLine>
-                    <ArrowUpRight
-                      className="w-5 h-5 text-black shrink-0 group-hover:rotate-45 group-hover:translate-x-1 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
-                      strokeWidth={1.25}
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                    <div className="lg:col-span-6">
-                      <RevealLine delay={0.05}>
-                        <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#666666]">
-                          {leadWork.location} &nbsp;·&nbsp; {leadWork.year}
-                        </span>
-                      </RevealLine>
-                    </div>
-                    <div className="lg:col-span-6">
-                      <RevealBlock delay={0.08}>
-                        <p className="text-[14px] leading-[1.52] text-[#262626] max-w-[460px]">
-                          {leadWork.lead}
-                        </p>
-                      </RevealBlock>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
+            </div>
           </button>
         )}
 
@@ -249,18 +190,12 @@ export function PortfolioCataloguePage({
                 onClick={() => onSelectProject(work)}
                 className="w-full text-left group cursor-pointer flex flex-col focus-visible:outline-2 focus-visible:outline-black"
               >
-                <div
-                  className={
-                    work.imageOrientation === 'vertical'
-                      ? 'aspect-[3/4] w-full max-w-[420px] overflow-hidden bg-[#F2F2F2]'
-                      : 'aspect-[16/10] w-full overflow-hidden bg-[#F2F2F2]'
-                  }
-                >
+                <div className="w-full overflow-hidden bg-[#F7F7F7] flex items-center justify-center">
                   <ArchitecturalImage
                     src={work.image}
                     alt={`${work.title} (${work.year})`}
                     fallbackTitle={work.title}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                    className="w-full h-auto max-h-[540px] object-contain mx-auto block transition-opacity duration-500 group-hover:opacity-90"
                   />
                 </div>
 
